@@ -11,7 +11,13 @@ targets:
     platform: iOS
     sources:
       - path: App/Sources
-      - path: App/Resources
+      # Shim.js 直接放包根，WebShell 按 "Shim.js" 取
+      - path: App/Resources/Shim.js
+        buildPhase: resources
+      # h5 必须以「文件夹引用」整目录拷贝：普通 resources 会把目录拍平，
+      # 导致 index.html 里的 ./assets/*.js 找不到（界面空白）
+      - path: App/Resources/h5
+        type: folder
         buildPhase: resources
       # TunnelIPC.swift（POSIX UDS 帧协议）两端共用，独立编译进各自 target
       - path: Tunnel/Sources/TunnelIPC.swift
