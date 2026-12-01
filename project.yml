@@ -11,6 +11,8 @@ targets:
     platform: iOS
     sources:
       - path: App/Sources
+      # 图标资源目录（AppIcon 1024 单尺寸）
+      - path: App/Resources/Assets.xcassets
       # Shim.js 直接放包根，WebShell 按 "Shim.js" 取
       - path: App/Resources/Shim.js
         buildPhase: resources
