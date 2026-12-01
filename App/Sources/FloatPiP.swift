@@ -302,7 +302,7 @@ struct FloatCanvas: View {
         if row.voice100 == true {
             Text(row.voice100Label ?? "±100dB")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4, alpha: 1))
+                .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
