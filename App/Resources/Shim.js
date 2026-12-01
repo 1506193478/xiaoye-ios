@@ -151,6 +151,16 @@
       return Promise.resolve({ ok: true });
     },
 
+    // iOS 没有 npcap（那是 Windows 抓包驱动），采集由内置 VPN 隧道完成
+    checkCapReady: function () {
+      return Promise.resolve({
+        ready: true,
+        npcapReady: true,
+        dumpcapPath: 'iOS VPN 隧道',
+        linkType: 1
+      });
+    },
+
     captureStatus: function () {
       return __invoke('captureStatus').then(function (r) {
         return (r && r.capturing !== undefined) ? r : { capturing: false };
@@ -166,7 +176,19 @@
     },
 
     detectDevices: function () {
-      return Promise.resolve({ ok: false, error: 'iOS 版无需选卡' });
+      return Promise.resolve({
+        ok: true,
+        devices: [{
+          id: 'ios0',
+          name: 'iOS VPN',
+          desc: '小野 VPN 隧道',
+          recommend: true,
+          probe: { ok: true, port: 8195, hits: 1 }
+        }],
+        recommendedId: 'ios0',
+        recommendedLabel: 'iOS VPN 隧道',
+        reason: 'iOS 内置隧道直接采集，无需选网卡'
+      });
     },
 
     probeGamePort: function () {
