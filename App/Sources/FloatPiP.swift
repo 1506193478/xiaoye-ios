@@ -191,6 +191,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangPlayerLayer: AVPlayerLayer?
     private var yushangLayerHost: UIView?
     private var yushangPip: AVPictureInPictureController?
+    private var yushangPossibleObs: NSKeyValueObservation?
+    private var yushangPipRequested = false
     private var yushangVideoURL: URL?
     private var yushangStarted = false
     private var yushangRendering = false
@@ -233,9 +235,10 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     private func yushangStart() {
         // 已初始化过：PiP 被关掉时重新拉起即可，不必重建播放器
-        if yushangStarted, let pip = yushangPip {
+        if yushangStarted, let _ = yushangPip {
             yushangPlayer?.play()
-            pip.startPictureInPicture()
+            yushangPipRequested = false
+            yushangTryStartPip()
             YushangDiag.shared.log("PiP 重新拉起")
             return
         }
@@ -244,6 +247,8 @@ final class FloatPiPController: NSObject, ObservableObject {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
         try? session.setActive(true)
+        // 视频无音轨：静音循环保活，否则切后台进程被挂起，画中画会被系统收回
+        YushangSilenceLoop.shared.start()
 
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
             YushangDiag.shared.log("系统不支持 PiP，走 App 内回退面板")
@@ -277,6 +282,13 @@ final class FloatPiPController: NSObject, ObservableObject {
         pip?.delegate = self
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         yushangPip = pip
+        yushangPossibleObs = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
+            DispatchQueue.main.async {
+                guard let self, self.yushangStarted else { return }
+                YushangDiag.shared.log("PiP possible=\(change.newValue ?? false)")
+                if change.newValue == true { self.yushangTryStartPip() }
+            }
+        }
 
         yushangRenderVideo { [weak self] ok in
             guard let self, self.yushangStarted else { return }
@@ -288,13 +300,25 @@ final class FloatPiPController: NSObject, ObservableObject {
             self.yushangSwapItem()
             self.yushangPlayer?.play()
             YushangDiag.shared.log("PiP 视频就绪 possible=\(self.yushangPip?.isPictureInPicturePossible ?? false)")
-            self.yushangPip?.startPictureInPicture()
-            YushangDiag.shared.log("PiP startPictureInPicture 已调用")
+            self.yushangTryStartPip()
         }
+    }
+
+    /// 等系统报告 possible=true 再拉起，过早调用会直接失败
+    private func yushangTryStartPip() {
+        guard yushangStarted, let pip = yushangPip else { return }
+        guard pip.isPictureInPicturePossible else { return }
+        guard !pip.isPictureInPictureActive, !yushangPipRequested else { return }
+        yushangPipRequested = true
+        pip.startPictureInPicture()
+        YushangDiag.shared.log("PiP startPictureInPicture 已调用")
     }
 
     private func yushangStop() {
         yushangStarted = false
+        yushangPipRequested = false
+        yushangPossibleObs?.invalidate()
+        yushangPossibleObs = nil
         yushangPip?.stopPictureInPicture()
         yushangPip?.delegate = nil
         yushangPip = nil
@@ -309,6 +333,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangLayerHost = nil
         if let url = yushangVideoURL { try? FileManager.default.removeItem(at: url) }
         yushangVideoURL = nil
+        YushangSilenceLoop.shared.stop()
         yushangLastSignature = ""
         isActive = false
         fallbackActive = false
@@ -410,7 +435,8 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
-        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription)
+        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription + " possible=\(pictureInPictureController.isPictureInPicturePossible)")
+        yushangPipRequested = false
         yushangFallbackStart()
     }
 
@@ -420,6 +446,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         YushangDiag.shared.log("PiP 已关闭")
+        yushangPipRequested = false
         isActive = false
         fallbackActive = false
         yushangNotifyState()
