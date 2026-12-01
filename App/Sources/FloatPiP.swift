@@ -649,7 +649,7 @@ struct FloatCanvas: View {
         return sqrt(dx * dx + dy * dy)
     }
 
-    private func yushangDotColor(_ row: FloatData.Row) -> Color {
+    private static func yushangDotColor(_ row: FloatData.Row) -> Color {
         if row.rare == true { return Color(red: 0.9, green: 0.3, blue: 0.35) }
         if row.yushangIsGiant { return Color(red: 0.95, green: 0.5, blue: 0.5) }
         if row.yushangIsTiny { return Color(red: 0.55, green: 0.75, blue: 1.0) }
