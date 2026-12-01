@@ -649,7 +649,7 @@ final class TcpProxy {
 
     private func yushangWrite(_ packet: Data, ipVersion: Int) {
         guard let pf = yushangPacketFlow else { return }
-        pf.writePackets([packet as NSData],
+        pf.writePackets([packet],
                         withProtocols: [NSNumber(value: ipVersion == 4 ? AF_INET : AF_INET6)])
     }
 

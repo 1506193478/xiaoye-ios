@@ -224,7 +224,7 @@ struct RootView: View {
                     yushangBusy = false
                     return
                 }
-                let proto = NEPacketTunnelProviderProtocol()
+                let proto = NETunnelProviderProtocol()
                 proto.providerBundleIdentifier = "com.yushang.xiaoye.tunnel"
                 proto.serverAddress = "小野隧道"
                 proto.providerConfiguration = ["port": 8195]

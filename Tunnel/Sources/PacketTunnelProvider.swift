@@ -115,7 +115,7 @@ final class YushangUdpRelay {
                         srcPort: session.serverPort, dstPort: session.clientPort,
                         payload: data, ipID: &self.yushangIPID)
                     self.yushangPacketFlow?.writePackets(
-                        [pkt as NSData],
+                        [pkt],
                         withProtocols: [NSNumber(value: session.ipVersion == 4 ? AF_INET : AF_INET6)])
                 }
                 if error != nil {
@@ -163,7 +163,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         // 读端口配置（providerConfiguration 来自 App 侧写入的协议配置）
-        if let proto = protocolConfiguration as? NEPacketTunnelProviderProtocol,
+        if let proto = protocolConfiguration as? NETunnelProviderProtocol,
            let cfg = proto.providerConfiguration,
            let num = cfg["port"] as? NSNumber {
             yushangPort = num.intValue
@@ -172,13 +172,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // 虚拟网：IPv4 10.77.0.1/24 默认路由；IPv6 fd00:6b6b::1/64 默认路由；国内公共 DNS
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "10.77.0.1")
         let v4 = NEIPv4Settings(addresses: ["10.77.0.1"], subnetMasks: ["255.255.255.0"])
-        v4.includedRoutes = [NEIPv4Route(destinationAddress: "0.0.0.0", destinationSubnetMask: "0.0.0.0")]
+        v4.includedRoutes = [NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "0.0.0.0")]
         v4.excludedRoutes = []
         settings.ipv4Settings = v4
         let dns = NEDNSSettings(servers: ["223.5.5.5", "114.114.114.114"])
         settings.dnsSettings = dns
         let v6 = NEIPv6Settings(addresses: ["fd00:6b6b::1"], networkPrefixLengths: [64])
-        v6.includedRoutes = [NEIPv6Route(destination: "::", networkPrefixLength: 0)]
+        v6.includedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 0)]
         v6.excludedRoutes = []
         settings.ipv6Settings = v6
         settings.mtu = NSNumber(value: 1500)
