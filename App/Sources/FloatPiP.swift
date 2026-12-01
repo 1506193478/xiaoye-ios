@@ -205,6 +205,8 @@ struct FloatData: Decodable {
 
 struct FloatCanvas: View {
     var data: FloatData
+    /// 紧凑模式（小窗自动切换）：战斗只显示龙棋士一行，无战斗显示最近 3 条单行
+    var yushangCompact: Bool = false
 
     private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
     private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
@@ -221,21 +223,155 @@ struct FloatCanvas: View {
                     RoundedRectangle(cornerRadius: 18)
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                 )
-            VStack(alignment: .leading, spacing: 8) {
-                yushangHeader
-                if data.yushangRareCount > 0 {
-                    yushangRareBanner(data.yushangRareCount)
-                }
-                if let battle = data.battle, battle.yushangActive {
-                    yushangBattle(battle)
-                }
-                if data.rows.isEmpty {
-                    yushangEmpty
-                } else {
-                    yushangRows
-                }
+            if yushangCompact {
+                yushangCompactBody
+            } else {
+                yushangFullBody
             }
         }
+    }
+
+    // MARK: 完整卡片（大窗）
+
+    @ViewBuilder
+    private var yushangFullBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            yushangHeader
+            if data.yushangRareCount > 0 {
+                yushangRareBanner(data.yushangRareCount)
+            }
+            if let battle = data.battle, battle.yushangActive {
+                yushangBattle(battle)
+            }
+            if data.rows.isEmpty {
+                yushangEmpty
+            } else {
+                yushangRows
+            }
+        }
+    }
+
+    // MARK: 紧凑卡片（小窗）：保证最小 PiP 也能看全关键数据
+
+    @ViewBuilder
+    private var yushangCompactBody: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(yushangAccent).frame(width: 7, height: 7)
+                Text("小野")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(yushangText)
+                if let battle = data.battle, battle.yushangActive {
+                    Text("战斗中")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
+                } else if data.yushangRareCount > 0 {
+                    Text("稀有×\(data.yushangRareCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(red: 0.85, green: 0.55, blue: 0.15)))
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+
+            if let battle = data.battle, battle.yushangActive {
+                // 战斗时只显示当前龙棋士信息（一行放全）
+                yushangCompactBattleLine(battle)
+            } else if data.rows.isEmpty {
+                Spacer()
+                Text("暂无附近数据")
+                    .font(.system(size: 11))
+                    .foregroundColor(Color.white.opacity(0.4))
+                    .frame(maxWidth: .infinity)
+                Spacer()
+            } else {
+                // 最近 3 条（稀有优先），一行一条：名字 + 体重% + 距离
+                ForEach(Array(data.yushangSortedRows.prefix(3).enumerated()), id: \.offset) { _, row in
+                    yushangCompactRow(row)
+                }
+                Spacer()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func yushangCompactRow(_ row: FloatData.Row) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(row.rare == true ? Color(red: 0.9, green: 0.3, blue: 0.35)
+                                       : (row.stale == true ? Color.white.opacity(0.25) : yushangAccent))
+                .frame(width: 5, height: 5)
+            Text(row.name ?? row.key ?? "-")
+                .font(.system(size: 12, weight: row.yushangIsRare ? .semibold : .regular))
+                .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
+                .lineLimit(1)
+            Spacer()
+            if let w = row.weightPct {
+                Text("体重\(Int(w))%")
+                    .font(.system(size: 11, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
+                    .foregroundColor(row.yushangIsGiant ? Color(red: 0.95, green: 0.5, blue: 0.5)
+                                     : row.yushangIsTiny ? Color(red: 0.55, green: 0.75, blue: 1.0)
+                                     : Color.white.opacity(0.6))
+            }
+            if let d = row.distanceM {
+                Text((row.bearingArrow ?? "") + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000)))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(Color.white.opacity(0.4))
+            }
+        }
+        .padding(.horizontal, 10)
+    }
+
+    @ViewBuilder
+    private func yushangCompactBattleLine(_ b: FloatData.Battle) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(b.name ?? (b.baseConfId.map { "#\($0)" } ?? "-"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(yushangText)
+                    .lineLimit(1)
+                if let lv = b.level {
+                    Text("Lv.\(lv)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.white.opacity(0.6))
+                }
+                Spacer()
+            }
+            HStack(spacing: 6) {
+                if let h = b.height {
+                    Text(String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
+                        .font(.system(size: 11))
+                        .foregroundColor(Color.white.opacity(0.55))
+                }
+                if let w = b.weight {
+                    Text(String(format: "%.2fkg", w / 1000) + yushangPctSuffix(b.weightPct))
+                        .font(.system(size: 11))
+                        .foregroundColor(Color.white.opacity(0.55))
+                }
+                if let vt = b.voiceText {
+                    Text(vt)
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
+                        .lineLimit(1)
+                }
+                if let nat = b.natureName, !nat.isEmpty {
+                    Text(nat)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(Color.white.opacity(0.7))
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
     }
 
     /// 稀有事件置顶横幅：rare 行存在时卡片顶部弹提示（大块头/小不点/±100dB 同源判定）
@@ -298,7 +434,8 @@ struct FloatCanvas: View {
                             .foregroundColor(Color.white.opacity(0.55))
                     }
                     if let w = b.weight {
-                        Text("体重 \(String(format: "%.2f", w))kg" + yushangPctSuffix(b.weightPct))
+                        // H5 payload 的 weight 单位是克（如 91293 = 91.29kg），换算后显示
+                        Text("体重 \(String(format: "%.2f", w / 1000))kg" + yushangPctSuffix(b.weightPct))
                             .font(.system(size: 12))
                             .foregroundColor(Color.white.opacity(0.55))
                     }
@@ -499,6 +636,16 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     private static let yushangMaxAttempts = 20
 
+    /// 当前尺寸下的紧凑判定：高度 < 150pt 时切单行模式
+    private var yushangIsCompact: Bool { Self.yushangContentSize.height < 150 }
+
+    /// 按当前设置重建卡片（含紧凑模式判定）
+    private func yushangRebuildCards() {
+        let compact = yushangIsCompact
+        yushangHosting?.rootView = FloatCanvas(data: currentData, yushangCompact: compact)
+        YushangFloatWindow.shared.yushangRebuild(compact: compact)
+    }
+
     // MARK: 数据入口（设置面板已应用变换）
 
     func update(from dict: [String: Any]) {
@@ -509,11 +656,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         currentData = applied
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
-            self.yushangHosting?.view.setNeedsLayout()
-            self.yushangHosting?.view.layoutIfNeeded()
-            // App 内浮窗同步刷数据
-            YushangFloatWindow.shared.yushangRefresh(data: self.currentData)
+            self.yushangRebuildCards()
         }
     }
 
@@ -522,14 +665,14 @@ final class FloatPiPController: NSObject, ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let size = Self.yushangContentSize
-            self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
+            self.yushangRebuildCards()
             self.yushangHosting?.view.frame = CGRect(origin: .zero, size: size)
             self.yushangHosting?.view.setNeedsLayout()
             self.yushangHosting?.view.layoutIfNeeded()
             self.yushangContentController?.preferredContentSize = size
             self.yushangSourceView?.frame = CGRect(origin: .zero, size: size)
             if self.isActive {
-                YushangDiag.shared.log("PiP 尺寸已更新 \(Int(size.width))x\(Int(size.height))")
+                YushangDiag.shared.log("PiP 尺寸已更新 \(Int(size.width))x\(Int(size.height)) compact=\(self.yushangIsCompact)")
             }
             // App 内浮窗同步（存在即调，PiP 模式下它未显示时内部直接忽略）
             YushangFloatWindow.shared.yushangApplySize(size)
@@ -612,7 +755,8 @@ final class FloatPiPController: NSObject, ObservableObject {
         content.preferredContentSize = Self.yushangContentSize
         content.view.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.14, alpha: 1)
         content.view.clipsToBounds = true
-        let host = UIHostingController(rootView: FloatCanvas(data: currentData))
+        let host = UIHostingController(rootView: FloatCanvas(
+            data: currentData, yushangCompact: yushangIsCompact))
         host.view.frame = CGRect(origin: .zero, size: Self.yushangContentSize)
         host.view.backgroundColor = .clear
         content.addChild(host)

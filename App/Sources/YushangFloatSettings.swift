@@ -26,10 +26,10 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_maxrows") }
     }
 
-    /// 悬浮窗高度（PiP 与 App 内浮窗共用；宽度按 16:9 推算）
+    /// 悬浮窗高度（PiP 与 App 内浮窗共用；宽度按 16:9 推算；90~400pt，捏合可自由调）
     static var yushangPipHeight: Int {
         get { UserDefaults.standard.object(forKey: "yushang_pip_height") as? Int ?? 180 }
-        set { UserDefaults.standard.set(max(100, min(300, newValue)), forKey: "yushang_pip_height") }
+        set { UserDefaults.standard.set(max(90, min(400, newValue)), forKey: "yushang_pip_height") }
     }
 
     /// 浮窗内容尺寸（高 → 16:9）
@@ -132,8 +132,8 @@ struct YushangFloatSettingsView: View {
                     Slider(value: Binding(
                         get: { Double(yushangHeight) },
                         set: { yushangHeight = Int($0.rounded()) }
-                    ), in: 100...300, step: 10)
-                    Text("宽度按 16:9 自动匹配；画中画与 App 内浮窗共用，改动即时生效并记忆。")
+                    ), in: 90...400, step: 10)
+                    Text("宽度按 16:9 自动匹配；App 内浮窗可双指捏合直接缩放，改动即时生效并记忆。小窗自动切换单行紧凑模式。")
                         .font(.system(size: 12))
                         .foregroundColor(yushangText.opacity(0.55))
                 }
