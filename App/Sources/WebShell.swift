@@ -37,8 +37,8 @@ final class WebShell: NSObject, ObservableObject {
         config.userContentController.add(self, name: "log")
 
         let w = WKWebView(frame: .zero, configuration: config)
-        // Safari 远程调试默认开启（iOS 16+）
-        if #available(iOS 16.0, *) {
+        // Safari 远程调试默认开启（isInspectable 需 iOS 16.4+）
+        if #available(iOS 16.4, *) {
             w.isInspectable = true
         }
         yushangWebView = w

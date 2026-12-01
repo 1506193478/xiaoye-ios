@@ -243,7 +243,9 @@ struct RootView: View {
                                 if let reloadError {
                                     status.lastErrorText = reloadError.localizedDescription
                                 } else {
-                                    manager.connection.startVPNTunnel()
+                                    // startVPNTunnel 会抛（配置无效/未授权），这里吞掉并记状态
+                                    do { try manager.connection.startVPNTunnel() }
+                                    catch { status.lastErrorText = error.localizedDescription }
                                 }
                                 yushangBusy = false
                             }

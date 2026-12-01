@@ -348,7 +348,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         ) else { return }
 
         UIGraphicsPushContext(ctx)
-        hostView.drawViewHierarchy(in: hostView.bounds, afterScreenUpdates: false)
+        hostView.drawHierarchy(in: hostView.bounds, afterScreenUpdates: false)
         UIGraphicsPopContext()
 
         var format: CMVideoFormatDescription?
@@ -364,7 +364,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         CMSampleBufferCreateForImageBuffer(allocator: nil,
                                            imageBuffer: buffer,
                                            dataReady: true,
-                                           makeupDataCallback: nil,
+                                           makeDataReadyCallback: nil,
                                            refcon: nil,
                                            formatDescription: format,
                                            sampleTiming: &timing,
@@ -399,9 +399,9 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate, AVPictureInP
         // （该 API 每次invalidate前一次回调，重复调用会冲突，故留空）
     }
 
-    func pictureInPictureControllerTimeRange(_ pictureInPictureController: AVPictureInPictureController,
-                                             didChangeTo timeRange: CMTimeRange) {
-        // 无时间轴概念，忽略
+    /// 时间轴：静态卡片给一个无限时长区间，系统才不会判定「已播完」
+    func pictureInPictureControllerTimeRange(forPlayback pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
