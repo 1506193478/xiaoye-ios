@@ -316,12 +316,13 @@ final class TcpProxy {
     private var yushangSweepTimer: DispatchSourceTimer?
     private var yushangStopped = false
 
-    /// 统计（仅诊断用）：客户端段数 / 服务端段数 / 活跃流
+    /// 统计（仅诊断用）：客户端段数 / 服务端段数 / 活跃流 / 8195 tap 包数
     private(set) var yushangClientSegments = 0
     private(set) var yushangServerSegments = 0
+    private(set) var yushangTapPackets = 0
 
-    var yushangSnapshot: (flows: Int, inSeg: Int, outSeg: Int) {
-        (yushangFlows.count, yushangClientSegments, yushangServerSegments)
+    var yushangSnapshot: (flows: Int, inSeg: Int, outSeg: Int, taps: Int) {
+        (yushangFlows.count, yushangClientSegments, yushangServerSegments, yushangTapPackets)
     }
 
     /// tap 输出（完整 IP 包，pcap 层再加 Ethernet 头）
@@ -462,7 +463,7 @@ final class TcpProxy {
             if seg.seq == f.clientRcvNxt {
                 f.clientRcvNxt &+= UInt32(payloadLen)
                 // tap：client→server 方向直接吃原始线格式包
-                if f.tapped { onTapPacket?(originalPacket) }
+                if f.tapped { yushangTapPackets += 1; onTapPacket?(originalPacket) }
                 if f.established {
                     yushangSendToServer(f, data: originalPacket.subdata(in: seg.payloadOffset..<originalPacket.count))
                 } else {
@@ -631,7 +632,7 @@ final class TcpProxy {
             flags: flags, window: 65535,
             payload: payload, options: options, ipID: &yushangIPID)
         yushangWrite(pkt, ipVersion: flow.ipVersion)
-        if flow.tapped { onTapPacket?(pkt) }
+        if flow.tapped { yushangTapPackets += 1; onTapPacket?(pkt) }
         if flags & YushangTcpFlags.syn != 0 {
             flow.sndNxt &+= 1
         }

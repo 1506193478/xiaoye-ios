@@ -286,26 +286,17 @@
   function yushangCollectFloatJson() {
     try {
       var keys = Object.keys(window.localStorage || {});
-      var hitKey = null;
       var jsonStr = null;
-      // 精确键优先，其次前缀匹配（取字典序最后一个，新的覆盖旧的）
+      // ⚠️ 渲染层实际写入的键是 yushang_NEARBY_FLOAT（小写前缀），必须忽略大小写匹配，
+      //    早期按全大写比较导致永远读不到 → 悬浮窗恒为空
+      keys.sort();
       keys.forEach(function (k) {
-        if (k === 'YUSHANG_NEARBY_FLOAT' || k === 'DUODUO_NEARBY_FLOAT') {
-          hitKey = k;
-          jsonStr = window.localStorage.getItem(k);
-        }
+        var lk = String(k).toLowerCase();
+        if (lk.indexOf('nearby_float') < 0) return;
+        var v = window.localStorage.getItem(k);
+        if (typeof v === 'string' && v.length > 0) jsonStr = v;
       });
-      if (jsonStr === null) {
-        keys.sort();
-        keys.forEach(function (k) {
-          if (k.indexOf('YUSHANG_NEARBY_FLOAT') === 0 ||
-              k.indexOf('DUODUO_NEARBY_FLOAT') === 0) {
-            hitKey = k;
-            jsonStr = window.localStorage.getItem(k);
-          }
-        });
-      }
-      if (jsonStr === null || typeof jsonStr !== 'string' || jsonStr.length === 0) return null;
+      if (jsonStr === null) return null;
       return JSON.parse(jsonStr);
     } catch (e) {
       return null;

@@ -53,6 +53,10 @@ final class TunnelBridge {
             self.yushangStateLock.unlock()
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: .yushangTunnelChanged, object: nil)
+                // 隧道连上且 H5 已就绪：自动开抓，用户不必先进控制台点「开始抓包」
+                if connected && WebShell.shared.yushangH5Loaded && !self.capturing {
+                    _ = self.sendStart()
+                }
             }
         }
     }
@@ -158,6 +162,7 @@ final class TunnelBridge {
             let line = "隧道流量 tcp流=\(obj["tcpFlows"] as? Int ?? 0)"
                 + " tcp收=\(obj["tcpIn"] as? Int ?? 0)"
                 + " tcp发=\(obj["tcpOut"] as? Int ?? 0)"
+                + " 8195包=\(obj["taps"] as? Int ?? 0)"
                 + " udp会话=\(obj["udpSessions"] as? Int ?? 0)"
                 + " udp收=\(obj["udpIn"] as? Int ?? 0)"
                 + " udp发=\(obj["udpOut"] as? Int ?? 0)"
@@ -175,11 +180,13 @@ final class TunnelBridge {
             yushangPcapBytes = 0
             yushangRecording = true
             yushangStateLock.unlock()
+            YushangDiag.shared.log("抓包已启动（隧道侧）")
         case "capture-stopped":
             yushangStateLock.lock()
             capturing = false
             yushangRecording = false
             yushangStateLock.unlock()
+            YushangDiag.shared.log("抓包已停止（隧道侧）")
         case "capture-failed", "capture-error":
             yushangStateLock.lock()
             capturing = false

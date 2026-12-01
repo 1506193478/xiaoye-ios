@@ -56,7 +56,8 @@ struct FloatData: Decodable {
     var rows: [Row] = []
 
     enum FK: String, CodingKey {
-        case name, weightPct, voice100, rare, rows
+        // H5 实际负载用 list；rows 为兼容旧格式保留
+        case name, weightPct, voice100, rare, list, rows
     }
 
     init() {}
@@ -75,8 +76,13 @@ struct FloatData: Decodable {
             voice100 = n != 0
         }
         rare = try? c.decodeIfPresent(Bool.self, forKey: .rare)
-        let decoded = (try? c.decodeIfPresent([Row].self, forKey: .rows)) ?? nil
-        rows = decoded ?? []
+        if let decoded = try? c.decodeIfPresent([Row].self, forKey: .list) {
+            rows = decoded
+        } else if let decoded = try? c.decodeIfPresent([Row].self, forKey: .rows) {
+            rows = decoded
+        } else {
+            rows = []
+        }
     }
 }
 
@@ -195,6 +201,7 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangPipController: AVPictureInPictureController?
     private var yushangRenderTimer: Timer?
     private var yushangPipPossibleObservation: NSKeyValueObservation?
+    private var yushangLoggedEnqueueError = false
 
     // MARK: 数据入口（WebShell floatData 消息）
 
@@ -351,9 +358,11 @@ final class FloatPiPController: NSObject, ObservableObject {
         guard let hostView = yushangHosting?.view, hostView.bounds.width > 0 else { return }
 
         var pixelBuffer: CVPixelBuffer?
+        // ⚠️ AVSampleBufferDisplayLayer 只接受 IOSurface 背书的像素缓冲，缺这个键会入队后不渲染（一直转圈）
         let attrs: [CFString: Any] = [
             kCVPixelBufferCGImageCompatibilityKey: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
         ]
         let status = CVPixelBufferCreate(kCFAllocatorDefault, 640, 360,
                                          kCVPixelFormatType_32BGRA,
@@ -381,7 +390,7 @@ final class FloatPiPController: NSObject, ObservableObject {
                                                      formatDescriptionOut: &format)
         guard let format else { return }
         var timing = CMSampleTimingInfo(
-            duration: CMTime.invalid,
+            duration: CMTime(value: 1, timescale: 10),
             presentationTimeStamp: CMClockGetTime(CMClock.hostTimeClock),
             decodeTimeStamp: CMTime.invalid)
         var sample: CMSampleBuffer?
@@ -394,7 +403,19 @@ final class FloatPiPController: NSObject, ObservableObject {
                                            sampleTiming: &timing,
                                            sampleBufferOut: &sample)
         if let sample {
+            // 实时卡：要求立即上屏，否则层会攒帧等时间轴（表现为一直转圈）
+            if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+               CFArrayGetCount(attachments) > 0 {
+                let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+                CFDictionarySetValue(dict,
+                                     Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                                     Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+            }
             displayLayer.enqueue(sample)
+            if let err = displayLayer.error, !yushangLoggedEnqueueError {
+                yushangLoggedEnqueueError = true
+                YushangDiag.shared.log("PiP 层错误: " + err.localizedDescription)
+            }
         }
     }
 

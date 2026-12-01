@@ -10,6 +10,8 @@ final class WebShell: NSObject, ObservableObject {
     static let shared = WebShell()
 
     @Published var lastError: String?
+    /// H5 是否已完成首屏加载（用于「隧道已连但 H5 未就绪」时延后自动开抓）
+    private(set) var yushangH5Loaded = false
 
     private var yushangWebView: WKWebView?
     private var yushangShimInjected = false
@@ -98,7 +100,12 @@ final class WebShell: NSObject, ObservableObject {
 extension WebShell: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        yushangH5Loaded = true
         YushangDiag.shared.log("h5 加载完成: " + (webView.url?.lastPathComponent ?? "-"))
+        // 隧道已连则立刻自动开抓（H5 起点在 App 内，用户可能不开控制台）
+        if TunnelBridge.shared.tunnelConnected && !TunnelBridge.shared.capturing {
+            _ = TunnelBridge.shared.sendStart()
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

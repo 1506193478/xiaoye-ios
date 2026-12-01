@@ -318,13 +318,14 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     /// 3 秒一次：把流量计数推给 App，日志面板能直接看出隧道是否真的在转发
     private func yushangSendStats() {
-        let tcp: (flows: Int, inSeg: Int, outSeg: Int) = yushangProxy?.yushangSnapshot ?? (0, 0, 0)
+        let tcp: (flows: Int, inSeg: Int, outSeg: Int, taps: Int) = yushangProxy?.yushangSnapshot ?? (0, 0, 0, 0)
         let udp: (inPackets: Int, outPackets: Int, sessions: Int) = yushangUdp?.yushangSnapshot ?? (0, 0, 0)
         let dict: [String: Any] = [
             "type": "stats",
             "tcpFlows": tcp.flows,
             "tcpIn": tcp.inSeg,
             "tcpOut": tcp.outSeg,
+            "taps": tcp.taps,
             "udpSessions": udp.sessions,
             "udpIn": udp.inPackets,
             "udpOut": udp.outPackets,
