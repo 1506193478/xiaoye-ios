@@ -226,9 +226,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
 
-        // IPC 服务端：接收 App 命令
-        let path = Self.yushangSocketPath()
-        let server = UnixSocketServer(path: path)
+        // IPC 服务端：接收 App 命令（本机回环 TCP，不依赖 App Group 容器）
+        let server = UnixSocketServer(port: YushangIPC.yushangPort)
         server.onFrame = { [weak self] type, payload in
             guard let self else { return }
             if type == YushangFrameType.command {
@@ -239,15 +238,6 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         server.start()
 
         yushangReadLoop()
-    }
-
-    /// App Group 容器内的 socket 路径；容器不可得时退回临时目录（调试）
-    static func yushangSocketPath() -> String {
-        let name = "xiaoye-tunnel.sock"
-        if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.yushang.xiaoye") {
-            return dir.appendingPathComponent(name).path
-        }
-        return NSTemporaryDirectory() + name
     }
 
     // MARK: 包读取循环

@@ -15,6 +15,14 @@ enum YushangFrameType {
     static let status: UInt8 = 0x04
 }
 
+/// 本机回环 TCP 端口（扩展侧 listen，主 App 侧 connect）。
+/// 为什么不用 App Group 里的 Unix socket：巨魔/自签场景下 App Group 容器常常拿不到，
+/// 两端会各自落到自己的 tmp 目录，永远连不上；回环 TCP 不依赖任何容器，稳定得多。
+enum YushangIPC {
+    static let yushangPort: UInt16 = 38998
+    static let yushangLoopback = "127.0.0.1"
+}
+
 enum YushangFrameCodec {
 
     static let yushangHeaderSize = 5
@@ -66,17 +74,12 @@ enum YushangPosix {
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    /// 构造 AF_UNIX sockaddr
-    static func yushangUnixAddr(_ path: String) -> sockaddr_un {
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        path.withCString { cPath in
-            withUnsafeMutablePointer(to: &addr.sun_path) { dst in
-                // Darwin sockaddr_un.sun_path 为 104 字节，最多拷 103 + NUL
-                let srcLen = min(Int(strlen(cPath)) + 1, 103)
-                memcpy(dst, cPath, srcLen)
-            }
-        }
+    /// 构造 127.0.0.1 的 sockaddr_in
+    static func yushangLoopbackAddr(_ port: UInt16) -> sockaddr_in {
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr.s_addr = inet_addr(YushangIPC.yushangLoopback)
         return addr
     }
 
@@ -100,11 +103,11 @@ enum YushangPosix {
     }
 }
 
-// MARK: - Unix Socket 服务端（Tunnel 扩展侧）
+// MARK: - 回环 TCP 服务端（Tunnel 扩展侧）
 
 final class UnixSocketServer {
 
-    let yushangPath: String
+    let yushangPort: UInt16
     /// 收到一帧（来自主 App）
     var onFrame: ((UInt8, Data) -> Void)?
     /// 客户端连接状态变化
@@ -116,8 +119,8 @@ final class UnixSocketServer {
     private let yushangSendLock = NSLock()
     private var yushangThread: Thread?
 
-    init(path: String) {
-        self.yushangPath = path
+    init(port: UInt16) {
+        self.yushangPort = port
     }
 
     var isClientConnected: Bool { yushangClientFD >= 0 }
@@ -140,7 +143,6 @@ final class UnixSocketServer {
         let c = yushangClientFD
         yushangClientFD = -1
         if c >= 0 { close(c) }
-        unlink(yushangPath)
     }
 
     /// 线程安全发送
@@ -156,14 +158,16 @@ final class UnixSocketServer {
     // MARK: 私有
 
     private func yushangRunServer() {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { yushangRunning = false; return }
         YushangPosix.yushangSetNoSigPipe(fd)
-        unlink(yushangPath)   // 清掉残留 socket 文件
-        var addr = YushangPosix.yushangUnixAddr(yushangPath)
+        var reuse: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+
+        var addr = YushangPosix.yushangLoopbackAddr(yushangPort)
         let bindResult = withUnsafePointer(to: &addr) { p -> Int32 in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                bind(fd, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
+                bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         guard bindResult == 0 else {
@@ -201,7 +205,6 @@ final class UnixSocketServer {
         let c = yushangClientFD
         yushangClientFD = -1
         if c >= 0 { close(c) }
-        unlink(yushangPath)
     }
 
     private func yushangServeConnection(_ fd: Int32) {
@@ -222,11 +225,11 @@ final class UnixSocketServer {
     }
 }
 
-// MARK: - Unix Socket 客户端（主 App 侧，2 秒自动重连）
+// MARK: - 回环 TCP 客户端（主 App 侧，2 秒自动重连）
 
 final class UnixSocketClient {
 
-    let yushangPath: String
+    let yushangPort: UInt16
     var onFrame: ((UInt8, Data) -> Void)?
     var onConnectChange: ((Bool) -> Void)?
 
@@ -234,8 +237,8 @@ final class UnixSocketClient {
     private var yushangRunning = false
     private let yushangSendLock = NSLock()
 
-    init(path: String) {
-        self.yushangPath = path
+    init(port: UInt16) {
+        self.yushangPort = port
     }
 
     var isConnected: Bool { yushangFD >= 0 }
@@ -271,13 +274,13 @@ final class UnixSocketClient {
 
     private func yushangRunClient() {
         while yushangRunning {
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
             guard fd >= 0 else { yushangYield(); continue }
             YushangPosix.yushangSetNoSigPipe(fd)
-            var addr = YushangPosix.yushangUnixAddr(yushangPath)
+            var addr = YushangPosix.yushangLoopbackAddr(yushangPort)
             let ok = withUnsafePointer(to: &addr) { p -> Int32 in
                 p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                    connect(fd, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
+                    connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
                 }
             }
             if ok != 0 {

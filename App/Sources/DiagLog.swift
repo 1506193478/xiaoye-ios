@@ -22,7 +22,7 @@ final class YushangDiag: ObservableObject {
         yushangFileURL = TunnelBridge.yushangGroupDir.appendingPathComponent("diag.log")
         log("启动 " + yushangEnvSummary())
         log("h5 入口: " + (Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "h5")?.path ?? "缺失"))
-        log("socket: " + yushangFileURL.deletingLastPathComponent().appendingPathComponent("xiaoye-tunnel.sock").path)
+        log("IPC: 127.0.0.1:" + String(YushangIPC.yushangPort))
     }
 
     func log(_ text: String) {

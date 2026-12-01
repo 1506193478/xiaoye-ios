@@ -38,7 +38,7 @@ final class TunnelBridge {
     }
 
     private init() {
-        yushangClient = UnixSocketClient(path: TunnelBridge.yushangGroupDir.appendingPathComponent("xiaoye-tunnel.sock").path)
+        yushangClient = UnixSocketClient(port: YushangIPC.yushangPort)
         yushangClient.onFrame = { [weak self] type, payload in
             guard let self else { return }
             DispatchQueue.main.async {
