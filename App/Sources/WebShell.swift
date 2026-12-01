@@ -49,7 +49,13 @@ final class WebShell: NSObject, ObservableObject {
     }
 
     func loadHome() {
+        // 常驻页面：已加载过就不重复 reload
+        guard !yushangH5Loaded else { return }
         let w = ensureWebView()
+        // 未展示时也给一个正常尺寸，避免 uni-app 因 0x0 视口不初始化
+        if w.frame.width < 1 || w.frame.height < 1 {
+            w.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        }
         // H5 构建被复制进 bundle 的 h5 目录（XcodeGen resources 保留目录结构）
         if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "h5") {
             let dir = index.deletingLastPathComponent()
@@ -102,23 +108,22 @@ extension WebShell: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         yushangH5Loaded = true
         YushangDiag.shared.log("h5 加载完成: " + (webView.url?.lastPathComponent ?? "-"))
-        // 隧道已连则立刻自动开抓（H5 起点在 App 内，用户可能不开控制台）
-        if TunnelBridge.shared.tunnelConnected && !TunnelBridge.shared.capturing {
-            _ = TunnelBridge.shared.sendStart()
+        // 隧道已连才由 H5 自己点开始（H5 的解析器只认自己的状态机）
+        if TunnelBridge.shared.tunnelConnected {
+            yushangTriggerAutoStart()
         }
-        // 关键：H5 的解析器只在自己点过「开始抓包」后才订阅 pcap，
-        // 原生侧单方面开抓它不认。这里在页面里自动点一次按钮，走完整的页面状态机。
-        yushangAutoClickStartCapture()
     }
 
-    /// 在 H5 页面里自动点击「开始抓包/开始获取/开始采集」按钮
-    private func yushangAutoClickStartCapture() {
+    /// 在 H5 页面里自动点击「开始抓包/开始获取/开始采集」按钮。
+    /// 可重复调用：隧道每次重新连上都重新触发（H5 侧按钮文字会变化，扫描找不到就自动放弃）。
+    func yushangTriggerAutoStart() {
         let js = """
         (function(){
-          if (window.__ysAutoStartTried) return;
-          window.__ysAutoStartTried = true;
+          window.__ysAutoStartToken = (window.__ysAutoStartToken || 0) + 1;
+          var token = window.__ysAutoStartToken;
           var tries = 0;
           var timer = setInterval(function(){
+            if (token !== window.__ysAutoStartToken) { clearInterval(timer); return; }
             tries++;
             var all = document.querySelectorAll('button, uni-button, [class*=btn], [class*=Btn], [class*=button], span, div');
             for (var i = 0; i < all.length; i++) {

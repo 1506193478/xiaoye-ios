@@ -53,9 +53,9 @@ final class TunnelBridge {
             self.yushangStateLock.unlock()
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: .yushangTunnelChanged, object: nil)
-                // 隧道连上且 H5 已就绪：自动开抓，用户不必先进控制台点「开始抓包」
-                if connected && WebShell.shared.yushangH5Loaded && !self.capturing {
-                    _ = self.sendStart()
+                // 隧道连上：由 H5 页面自己点「开始」（H5 解析器只认自己的状态机）
+                if connected && WebShell.shared.yushangH5Loaded {
+                    WebShell.shared.yushangTriggerAutoStart()
                 }
             }
         }

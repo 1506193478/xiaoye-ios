@@ -131,6 +131,8 @@ struct RootView: View {
         .onAppear {
             diag.log("RootView 出现")
             TunnelBridge.shared.start()
+            // H5 解析器必须常驻：不打开控制台也要加载，否则永远解析不到数据
+            WebShell.shared.loadHome()
             NotifyCenter.shared.requestAuthorization()
             // 读已有配置（含上次安装残留），顺便拿到真实状态
             NETunnelProviderManager.loadAllFromPreferences { managers, error in

@@ -204,6 +204,7 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangLoggedEnqueueError = false
     private var yushangTimebase: CMTimebase?
     private var yushangFrameIndex: Int64 = 0
+    private var yushangEnqueuedFrames = 0
 
     // MARK: 数据入口（WebShell floatData 消息）
 
@@ -321,16 +322,21 @@ final class FloatPiPController: NSObject, ObservableObject {
         let host = UIHostingController(rootView: FloatCanvas(data: currentData))
         host.view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
         host.view.backgroundColor = .clear
+        // 放到最上层且 alpha=0.01：用户几乎看不见，但对系统是「在屏可见」。
+        // 若被不透明界面完全遮挡，CoreAnimation 会中断渲染器（Operation Interrupted），PiP 一直转圈。
+        host.view.alpha = 0.01
+        host.view.isUserInteractionEnabled = false
         rootVC.addChild(host)
-        rootView.insertSubview(host.view, at: 0)
+        rootView.addSubview(host.view)
         host.didMove(toParent: rootVC)
         yushangHosting = host
         yushangCanvasView = host.view
 
         let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
         lv.backgroundColor = .clear
+        lv.alpha = 0.01
         lv.isUserInteractionEnabled = false
-        rootView.insertSubview(lv, aboveSubview: host.view)
+        rootView.addSubview(lv)
         yushangLayerHost = lv
 
         host.view.setNeedsLayout()
@@ -450,6 +456,10 @@ final class FloatPiPController: NSObject, ObservableObject {
                                      Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
             }
             displayLayer.enqueue(sample)
+            yushangEnqueuedFrames += 1
+            if yushangEnqueuedFrames % 30 == 1 {
+                YushangDiag.shared.log("PiP 已入队 \(yushangEnqueuedFrames) 帧")
+            }
             if let err = displayLayer.error, !yushangLoggedEnqueueError {
                 yushangLoggedEnqueueError = true
                 YushangDiag.shared.log("PiP 层错误: " + err.localizedDescription)
