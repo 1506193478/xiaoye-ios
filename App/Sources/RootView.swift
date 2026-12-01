@@ -116,18 +116,6 @@ struct RootView: View {
                 }
                 .padding(.bottom, 30)
             }
-
-            // PiP 不可用时的 App 内悬浮面板
-            if status.pipFallback && status.pipActive {
-                VStack {
-                    Spacer()
-                    FloatCanvas(data: status.floatData)
-                        .frame(width: 300, height: 169)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .shadow(color: .black.opacity(0.5), radius: 12)
-                        .padding(.bottom, 24)
-                }
-            }
         }
         .onAppear {
             diag.log("RootView 出现")

@@ -325,8 +325,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     @Published var fallbackActive = false
     private(set) var currentData = FloatData()
 
-    /// PiP 内容尺寸（16:9 卡）；步骤 B 会接上高度设置
-    static let yushangContentSize = CGSize(width: 320, height: 180)
+    /// PiP 内容尺寸：高度来自设置（记忆），宽度按 16:9
+    static var yushangContentSize: CGSize { YushangFloatSettings.yushangCardSize }
 
     private var yushangSourceView: UIView?
     private var yushangContentController: AVPictureInPictureVideoCallViewController?
@@ -353,16 +353,27 @@ final class FloatPiPController: NSObject, ObservableObject {
             self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
             self.yushangHosting?.view.setNeedsLayout()
             self.yushangHosting?.view.layoutIfNeeded()
+            // App 内浮窗同步刷数据
+            YushangFloatWindow.shared.yushangRefresh(data: self.currentData)
         }
     }
 
-    /// 设置面板改动后调用：活视图直接重刷
+    /// 设置面板改动后调用：活视图重刷 + 尺寸同步（高度滑条即时生效）
     func yushangSettingsChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            let size = Self.yushangContentSize
             self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
+            self.yushangHosting?.view.frame = CGRect(origin: .zero, size: size)
             self.yushangHosting?.view.setNeedsLayout()
             self.yushangHosting?.view.layoutIfNeeded()
+            self.yushangContentController?.preferredContentSize = size
+            self.yushangSourceView?.frame = CGRect(origin: .zero, size: size)
+            if self.isActive {
+                YushangDiag.shared.log("PiP 尺寸已更新 \(Int(size.width))x\(Int(size.height))")
+            }
+            // App 内浮窗同步（存在即调，PiP 模式下它未显示时内部直接忽略）
+            YushangFloatWindow.shared.yushangApplySize(size)
         }
     }
 
@@ -497,6 +508,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangSourceView?.removeFromSuperview()
         yushangSourceView = nil
         YushangSilenceLoop.shared.stop()
+        YushangFloatWindow.shared.hide()
         isActive = false
         fallbackActive = false
         yushangNotifyState()
@@ -505,6 +517,15 @@ final class FloatPiPController: NSObject, ObservableObject {
     private func yushangFallbackStart() {
         isActive = true
         fallbackActive = true
+        YushangFloatWindow.shared.show()
+        YushangDiag.shared.log("App 内浮窗已显示（可拖动）")
+        yushangNotifyState()
+    }
+
+    private func yushangFallbackStop() {
+        fallbackActive = false
+        isActive = false
+        YushangFloatWindow.shared.hide()
         yushangNotifyState()
     }
 

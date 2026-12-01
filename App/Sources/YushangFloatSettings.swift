@@ -26,6 +26,18 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_maxrows") }
     }
 
+    /// 悬浮窗高度（PiP 与 App 内浮窗共用；宽度按 16:9 推算）
+    static var yushangPipHeight: Int {
+        get { UserDefaults.standard.object(forKey: "yushang_pip_height") as? Int ?? 180 }
+        set { UserDefaults.standard.set(max(100, min(300, newValue)), forKey: "yushang_pip_height") }
+    }
+
+    /// 浮窗内容尺寸（高 → 16:9）
+    static var yushangCardSize: CGSize {
+        let h = CGFloat(yushangPipHeight)
+        return CGSize(width: round(h * 16 / 9), height: h)
+    }
+
     /// 按设置变换数据（渲染前调用）
     static func yushangApply(_ d: FloatData) -> FloatData {
         var out = d
@@ -52,6 +64,7 @@ struct YushangFloatSettingsView: View {
     @State private var yushangVoice = YushangFloatSettings.yushangShowVoice
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
+    @State private var yushangHeight = YushangFloatSettings.yushangPipHeight
 
     private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
     private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
@@ -106,6 +119,30 @@ struct YushangFloatSettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14)
                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
 
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("悬浮窗高度")
+                            .font(.system(size: 15))
+                            .foregroundColor(yushangText)
+                        Spacer()
+                        Text("\(yushangHeight) pt")
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundColor(yushangAccent)
+                    }
+                    Slider(value: Binding(
+                        get: { Double(yushangHeight) },
+                        set: { yushangHeight = Int($0.rounded()) }
+                    ), in: 100...300, step: 10)
+                    Text("宽度按 16:9 自动匹配；画中画与 App 内浮窗共用，改动即时生效并记忆。")
+                        .font(.system(size: 12))
+                        .foregroundColor(yushangText.opacity(0.55))
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay(RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
+
                 Spacer()
             }
             .padding(.horizontal, 20)
@@ -124,6 +161,10 @@ struct YushangFloatSettingsView: View {
         }
         .onChange(of: yushangMaxRows) { v in
             YushangFloatSettings.yushangMaxRows = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangHeight) { v in
+            YushangFloatSettings.yushangPipHeight = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
     }
