@@ -28,6 +28,7 @@ final class TunnelBridge {
     private var yushangRecording = false
 
     private var yushangTickTimer: Timer?
+    private var yushangLastStatsLine = ""
 
     /// App Group 容器目录；不可得时退回临时目录
     static var yushangGroupDir: URL {
@@ -152,6 +153,20 @@ final class TunnelBridge {
         guard let json = String(data: payload, encoding: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
               let type = obj["type"] as? String else { return }
+        // 隧道流量统计：只进诊断日志，不转给 H5（变化时才打印，避免刷屏）
+        if type == "stats" {
+            let line = "隧道流量 tcp流=\(obj["tcpFlows"] as? Int ?? 0)"
+                + " tcp收=\(obj["tcpIn"] as? Int ?? 0)"
+                + " tcp发=\(obj["tcpOut"] as? Int ?? 0)"
+                + " udp会话=\(obj["udpSessions"] as? Int ?? 0)"
+                + " udp收=\(obj["udpIn"] as? Int ?? 0)"
+                + " udp发=\(obj["udpOut"] as? Int ?? 0)"
+            if line != yushangLastStatsLine {
+                yushangLastStatsLine = line
+                YushangDiag.shared.log(line)
+            }
+            return
+        }
         switch type {
         case "capture-restarted":
             yushangStateLock.lock()

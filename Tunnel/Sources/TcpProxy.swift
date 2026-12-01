@@ -316,6 +316,14 @@ final class TcpProxy {
     private var yushangSweepTimer: DispatchSourceTimer?
     private var yushangStopped = false
 
+    /// 统计（仅诊断用）：客户端段数 / 服务端段数 / 活跃流
+    private(set) var yushangClientSegments = 0
+    private(set) var yushangServerSegments = 0
+
+    var yushangSnapshot: (flows: Int, inSeg: Int, outSeg: Int) {
+        (yushangFlows.count, yushangClientSegments, yushangServerSegments)
+    }
+
     /// tap 输出（完整 IP 包，pcap 层再加 Ethernet 头）
     var onTapPacket: ((Data) -> Void)?
 
@@ -367,6 +375,7 @@ final class TcpProxy {
         }
         guard let f = flow else { return }
         f.lastActivity = Date()
+        yushangClientSegments += 1
 
         if seg.flags & YushangTcpFlags.rst != 0 {
             f.conn?.cancel()
@@ -568,6 +577,7 @@ final class TcpProxy {
     private func yushangServerData(_ flow: YushangTcpFlow, data: Data) {
         guard flow.established, !flow.clientFinSeen else { return }
         flow.lastActivity = Date()
+        yushangServerSegments += 1
         let inFlight = flow.sndNxt &- flow.lastClientAck
         let avail = Int(flow.clientWindow) - Int(inFlight)
         if data.count <= max(0, avail) {

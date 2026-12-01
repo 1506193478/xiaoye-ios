@@ -15,6 +15,14 @@ final class YushangUdpRelay {
     private var yushangSweepTimer: DispatchSourceTimer?
     private var yushangStopped = false
 
+    /// 统计（仅诊断用）：入包数 / 回包数 / 活跃会话
+    private(set) var yushangInPackets = 0
+    private(set) var yushangOutPackets = 0
+
+    var yushangSnapshot: (inPackets: Int, outPackets: Int, sessions: Int) {
+        (yushangInPackets, yushangOutPackets, yushangSessions.count)
+    }
+
     private final class YushangUdpSession {
         let ipVersion: Int
         let clientIP: Data
@@ -66,9 +74,10 @@ final class YushangUdpRelay {
         let dstPort = UInt16(bytes[off + 2]) << 8 | UInt16(bytes[off + 3])
         let udpLen = Int(UInt16(bytes[off + 4]) << 8 | UInt16(bytes[off + 5]))
         guard srcPort != 0, dstPort != 0 else { return }
-        // payload 按 UDP 长度字段裁剪，畸形包取剩余全部
+        // ⚠️ udpLen 是「传输层报文总长（含 8 字节头）」，终点必须加 IP 头偏移 off；
+        //    早期写成 min(udpLen, ...) 会把 DNS 等载荷截掉 20/40 字节 → 客户端收到畸形应答 → 断网
         let payloadStart = off + 8
-        let payloadEnd = min(max(payloadStart, udpLen), bytes.count)
+        let payloadEnd = udpLen >= 8 ? min(off + udpLen, bytes.count) : bytes.count
         guard payloadEnd > payloadStart else { return }   // 纯头无负载：忽略
         let payload = packet.subdata(in: payloadStart..<payloadEnd)
 
@@ -76,6 +85,7 @@ final class YushangUdpRelay {
 
         yushangQueue.async { [weak self] in
             guard let self, !self.yushangStopped else { return }
+            self.yushangInPackets += 1
             var session = self.yushangSessions[key]
             if session == nil {
                 let hostStr = YushangPacketParser.yushangIPString(meta.dstIP)
@@ -117,6 +127,7 @@ final class YushangUdpRelay {
                     self.yushangPacketFlow?.writePackets(
                         [pkt],
                         withProtocols: [NSNumber(value: session.ipVersion == 4 ? AF_INET : AF_INET6)])
+                    self.yushangOutPackets += 1
                 }
                 if error != nil {
                     self.yushangSessions.removeValue(forKey: self.yushangSessionKey(session))
@@ -159,6 +170,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var yushangPcap = PcapWriter()
     private var yushangPort: Int = 8195
     private var yushangCapturing = false
+    private var yushangStatsTimer: DispatchSourceTimer?
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -196,6 +208,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason,
                              completionHandler: @escaping () -> Void) {
+        yushangStatsTimer?.cancel()
+        yushangStatsTimer = nil
         yushangIpc?.stop()
         yushangIpc = nil
         yushangProxy?.stopAll()
@@ -236,6 +250,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         yushangIpc = server
         server.start()
+
+        // 每 3 秒回报一次流量统计（诊断：证明隧道确实在转发）
+        let stats = DispatchSource.makeTimerSource(queue: yushangQueue)
+        stats.schedule(deadline: .now() + 3, repeating: 3)
+        stats.setEventHandler { [weak self] in self?.yushangSendStats() }
+        stats.resume()
+        yushangStatsTimer = stats
 
         yushangReadLoop()
     }
@@ -292,6 +313,25 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         default:
             break
+        }
+    }
+
+    /// 3 秒一次：把流量计数推给 App，日志面板能直接看出隧道是否真的在转发
+    private func yushangSendStats() {
+        let tcp: (flows: Int, inSeg: Int, outSeg: Int) = yushangProxy?.yushangSnapshot ?? (0, 0, 0)
+        let udp: (inPackets: Int, outPackets: Int, sessions: Int) = yushangUdp?.yushangSnapshot ?? (0, 0, 0)
+        let dict: [String: Any] = [
+            "type": "stats",
+            "tcpFlows": tcp.flows,
+            "tcpIn": tcp.inSeg,
+            "tcpOut": tcp.outSeg,
+            "udpSessions": udp.sessions,
+            "udpIn": udp.inPackets,
+            "udpOut": udp.outPackets,
+            "capturing": yushangCapturing,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: dict) {
+            yushangIpc?.send(type: YushangFrameType.event, payload: data)
         }
     }
 

@@ -189,8 +189,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     @Published var fallbackActive = false
     private(set) var currentData = FloatData()
 
-    private var yushangRenderWindow: UIWindow?
     private var yushangHosting: UIHostingController<FloatCanvas>?
+    private weak var yushangCanvasView: UIView?
     private var yushangLayerHost: YushangPipLayerView?
     private var yushangPipController: AVPictureInPictureController?
     private var yushangRenderTimer: Timer?
@@ -225,49 +225,49 @@ final class FloatPiPController: NSObject, ObservableObject {
     }
 
     private func yushangStart() {
-        guard yushangRenderWindow == nil else { return }
+        guard yushangPipController == nil else { return }
 
-        // 音频会话：后台保活 + PiP 前置条件
+        // 音频会话：PiP 的硬性前置条件（缺了 startPictureInPicture 直接失败）
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
         try? session.setActive(true)
 
-        yushangEnsureRenderWindow()
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            YushangDiag.shared.log("系统不支持 PiP，走 App 内回退面板")
+            yushangFallbackStart()
+            return
+        }
 
-        guard AVPictureInPictureController.isPictureInPictureSupported(),
-              let layerHost = yushangLayerHost else {
-            YushangDiag.shared.log("PiP 不支持或层未就绪，走 App 内回退面板")
+        yushangEnsureAttached()
+        guard let layerHost = yushangLayerHost else {
+            YushangDiag.shared.log("PiP 源视图挂载失败，走 App 内回退面板")
             yushangFallbackStart()
             return
         }
         let displayLayer = layerHost.yushangDisplayLayer
         displayLayer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
+        displayLayer.preventsDisplaySleepDuringVideoPlayback = false
 
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: displayLayer,
             playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
+        controller.delegate = self                     // 之前漏赋值：没有代理收不到启动失败回调
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        yushangPipController = controller
         yushangPipPossibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, change in
             guard let self else { return }
             if change.newValue == false && self.isActive {
                 self.yushangFallbackStart()
             }
         }
-        yushangPipController = controller
 
         yushangRequireTimer()
+        // 必须先塞入至少一帧再启动，否则系统判定「无内容」拒绝拉起
+        yushangRenderFrame()
+        YushangDiag.shared.log("PiP 首帧已入队，possible=\(controller.isPictureInPicturePossible)")
         controller.startPictureInPicture()
         YushangDiag.shared.log("PiP startPictureInPicture 已调用，possible=\(controller.isPictureInPicturePossible)")
-
-        if !controller.isPictureInPicturePossible {
-            YushangDiag.shared.log("PiP 不可用，改用 App 内回退面板")
-            yushangFallbackStart()
-            return
-        }
-        isActive = true
-        fallbackActive = false
-        yushangNotifyState()
     }
 
     private func yushangStop() {
@@ -280,40 +280,58 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangLayerHost?.yushangDisplayLayer.flushAndRemoveImage()
         yushangLayerHost?.removeFromSuperview()
         yushangLayerHost = nil
-        yushangRenderWindow?.isHidden = true
-        yushangRenderWindow = nil
+        yushangHosting?.willMove(toParent: nil)
+        yushangHosting?.view.removeFromSuperview()
+        yushangHosting?.removeFromParent()
         yushangHosting = nil
+        yushangCanvasView = nil
         isActive = false
         fallbackActive = false
         yushangNotifyState()
     }
 
-    // MARK: 渲染窗口与层
+    // MARK: 源视图挂载
 
-    private func yushangEnsureRenderWindow() {
-        if yushangRenderWindow == nil {
-            // ⚠️ 必须「在屏幕上」才能 drawHierarchy 出内容（放到屏幕外会画成空白）。
-            // 做法：整屏尺寸 + 低于主窗口的 windowLevel，被主界面完全遮挡，用户看不见，
-            // 也不接收触摸（isUserInteractionEnabled = false）。
-            let w = UIWindow(frame: UIScreen.main.bounds)
-            w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue - 1)
-            w.isUserInteractionEnabled = false
-            w.backgroundColor = .clear
-            let host = UIHostingController(rootView: FloatCanvas(data: currentData))
-            host.view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
-            host.view.backgroundColor = .clear
-            w.rootViewController = host
-            w.isHidden = false
-            yushangRenderWindow = w
-            yushangHosting = host
-            YushangDiag.shared.log("PiP 离屏渲染窗口已建立（隐藏层）")
+    /// 把「画布源视图」和「显示层视图」挂到主窗口最底层（被 App 自身界面完全遮挡，用户不可见）。
+    /// 关键点：源视图必须在屏幕上的真实窗口层级里，drawHierarchy 才画得出内容；
+    /// 之前用独立 UIWindow 且没设 windowScene，等于没上屏，抓出来必然是空白。
+    private func yushangEnsureAttached() {
+        if yushangLayerHost != nil { return }
+        guard let rootVC = Self.yushangActiveRootViewController(),
+              let rootView = rootVC.view else {
+            YushangDiag.shared.log("PiP 挂载失败：拿不到根视图")
+            return
         }
-        if yushangLayerHost == nil, let window = yushangRenderWindow {
-            let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
-            window.addSubview(lv)
-            yushangLayerHost = lv
-        }
+        let host = UIHostingController(rootView: FloatCanvas(data: currentData))
+        host.view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
+        host.view.backgroundColor = .clear
+        rootVC.addChild(host)
+        rootView.insertSubview(host.view, at: 0)
+        host.didMove(toParent: rootVC)
+        yushangHosting = host
+        yushangCanvasView = host.view
+
+        let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        lv.backgroundColor = .clear
+        lv.isUserInteractionEnabled = false
+        rootView.insertSubview(lv, aboveSubview: host.view)
+        yushangLayerHost = lv
+
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        YushangDiag.shared.log("PiP 源视图已挂载 onScreen=\(lv.window != nil)")
     }
+
+    private static func yushangActiveRootViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap { $0.windows }.first
+        guard var top = window?.rootViewController else { return nil }
+        while let p = top.presentedViewController { top = p }
+        return top
+    }
+
+    // MARK: 帧定时器
 
     private func yushangRequireTimer() {
         guard yushangRenderTimer == nil else { return }
@@ -327,8 +345,7 @@ final class FloatPiPController: NSObject, ObservableObject {
     // MARK: 离屏渲染 → CMSampleBuffer
 
     private func yushangRenderFrame() {
-        guard isActive || fallbackActive,
-              let layerHost = yushangLayerHost else { return }
+        guard let layerHost = yushangLayerHost else { return }
         let displayLayer = layerHost.yushangDisplayLayer
         guard displayLayer.isReadyForMoreMediaData else { return }
         guard let hostView = yushangHosting?.view, hostView.bounds.width > 0 else { return }
@@ -433,10 +450,27 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate, AVPictureInP
         // 静态卡片无需线性播放约束
     }
 
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    failedToStartPictureInPictureWithError error: Error) {
+        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription)
+        yushangFallbackStart()
+    }
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        YushangDiag.shared.log("PiP 系统悬浮窗已出现")
+        isActive = true
+        fallbackActive = false
+        yushangNotifyState()
+    }
+
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         isActive = true
         fallbackActive = false
         yushangNotifyState()
+    }
+
+    func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        YushangDiag.shared.log("PiP 即将关闭")
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
