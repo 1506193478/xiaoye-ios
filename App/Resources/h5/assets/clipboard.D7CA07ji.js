@@ -1,0 +1,1 @@
+import{K as n,s as o}from"./index-CtJhH-UP.js";function e(e,s="已复制到剪贴板"){return new Promise(t=>{n({data:e,showToast:!1,success:()=>{o({title:s,icon:"none",duration:2e3}),t(!0)},fail:()=>{o({title:"复制失败，请手动长按复制",icon:"none"}),t(!1)}})})}export{e as c};

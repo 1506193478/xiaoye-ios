@@ -1,0 +1,51 @@
+# 构建「小野」未签名 ipa（TrollStore 安装）。
+# 前提：仓库根 = ios 目录内容（project.yml 在仓库根），即把 ios/ 的内容推成仓库根，
+# 这样本文件路径等效于 .github/workflows/build-ios.yml。
+name: Build Xiaoye ipa
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install xcodegen ldid
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned, device)
+        run: |
+          set -o pipefail
+          xcodebuild -scheme Xiaoye \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" | tail -n 80
+
+      - name: Apply entitlements with ldid
+        run: |
+          ldid -SConfig/Xiaoye.entitlements \
+            "build/Build/Products/Release-iphoneos/Xiaoye.app/Xiaoye"
+          ldid -SConfig/XiaoyeTunnel.entitlements \
+            "build/Build/Products/Release-iphoneos/Xiaoye.app/PlugIns/XiaoyeTunnel.appex/XiaoyeTunnel"
+
+      - name: Package ipa
+        run: |
+          rm -rf Payload Xiaoye-6.1.0.ipa
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/Xiaoye.app" Payload/
+          zip -qry Xiaoye-6.1.0.ipa Payload
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xiaoye-6.1.0-ipa
+          path: Xiaoye-6.1.0.ipa

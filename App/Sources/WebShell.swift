@@ -1,0 +1,267 @@
+import Foundation
+import UIKit
+import WebKit
+import SwiftUI
+
+/// WKWebView 壳：加载打包好的 uni-app H5 构建，注入 Shim.js 仿真 window.electronAPI，
+/// 通过 3 个 messageHandler（ysNative / floatData / log）与渲染层双向通信。
+final class WebShell: NSObject, ObservableObject {
+
+    static let shared = WebShell()
+
+    @Published var lastError: String?
+
+    private var yushangWebView: WKWebView?
+    private var yushangShimInjected = false
+
+    // MARK: WebView 构建
+
+    /// 惰性创建（必须主线程调用）
+    func ensureWebView() -> WKWebView {
+        if let w = yushangWebView { return w }
+        let config = WKWebViewConfiguration()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        config.websiteDataStore = .default()
+
+        // Shim.js：atDocumentStart 注入，保证先于渲染层 bundle 执行
+        if let shimURL = Bundle.main.url(forResource: "Shim", withExtension: "js"),
+           let shimSource = try? String(contentsOf: shimURL, encoding: .utf8) {
+            let script = WKUserScript(source: shimSource,
+                                      injectionTime: .atDocumentStart,
+                                      forMainFrameOnly: true)
+            config.userContentController.addUserScript(script)
+            yushangShimInjected = true
+        }
+        config.userContentController.add(self, name: "ysNative")
+        config.userContentController.add(self, name: "floatData")
+        config.userContentController.add(self, name: "log")
+
+        let w = WKWebView(frame: .zero, configuration: config)
+        // Safari 远程调试默认开启（iOS 16+）
+        if #available(iOS 16.0, *) {
+            w.isInspectable = true
+        }
+        yushangWebView = w
+        return w
+    }
+
+    func loadHome() {
+        let w = ensureWebView()
+        // H5 构建被复制进 bundle 的 h5 目录（XcodeGen resources 保留目录结构）
+        if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "h5") {
+            let dir = index.deletingLastPathComponent()
+            w.loadFileURL(index, allowingReadAccessTo: dir)
+        } else {
+            lastError = "未找到内嵌 H5 构建（App/Resources/h5/index.html）"
+        }
+    }
+
+    var yushangShimReady: Bool { yushangShimInjected }
+
+    // MARK: 原生 → 渲染层 推送
+
+    /// pcap 字节（base64）→ 渲染层解析器
+    func feedPcap(base64: String) {
+        guard !base64.isEmpty else { return }
+        yushangWebView?.evaluateJavaScript("window.__ysFeedPcap && window.__ysFeedPcap('\(base64)')",
+                                           completionHandler: nil)
+    }
+
+    /// 1 秒 tick（渲染层后台节流修复）
+    func tick() {
+        yushangWebView?.evaluateJavaScript("window.__ysTick && window.__ysTick()",
+                                           completionHandler: nil)
+    }
+
+    /// 抓包事件推送
+    func dispatchCaptureEvent(jsonString: String) {
+        yushangWebView?.evaluateJavaScript("window.__ysEvent && window.__ysEvent('capture-event', \(jsonString))",
+                                           completionHandler: nil)
+    }
+
+    /// 悬浮窗开关状态推送
+    func pushFloatState(open: Bool) {
+        yushangWebView?.evaluateJavaScript("window.__ysEvent && window.__ysEvent('float-state', \(open ? "true" : "false"))",
+                                           completionHandler: nil)
+    }
+
+    /// 悬浮窗窗口形态变化推送
+    func pushFloatWinChanged(jsonString: String) {
+        yushangWebView?.evaluateJavaScript("window.__ysEvent && window.__ysEvent('floatwin-changed', \(jsonString))",
+                                           completionHandler: nil)
+    }
+}
+
+/// SwiftUI 容器
+struct YushangWebViewContainer: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        WebShell.shared.ensureWebView()
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// MARK: - WKScriptMessageHandler：invoke 路由
+
+extension WebShell: WKScriptMessageHandler {
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        switch message.name {
+        case "log":
+            NSLog("yushang[h5] %@", "\(message.body)")
+        case "floatData":
+            // Shim 1 秒读 localStorage 附近数据推上来
+            if let dict = message.body as? [String: Any] {
+                FloatPiPController.shared.update(from: dict)
+                NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
+            }
+        case "ysNative":
+            guard let dict = message.body as? [String: Any],
+                  let id = dict["id"] as? Int,
+                  let name = dict["name"] as? String else { return }
+            let args = (dict["args"] as? [Any]) ?? []
+            yushangDispatchInvoke(id: id, name: name, args: args)
+        default:
+            break
+        }
+    }
+
+    // MARK: invoke 路由（electronAPI 契约）
+
+    private func yushangDispatchInvoke(id: Int, name: String, args: [Any]) {
+        let result: Any
+        switch name {
+        case "isReady":
+            result = true
+        case "listDevices":
+            result = [["id": "ios0", "name": "iOS VPN", "desc": "小野 VPN 隧道"]]
+        case "startCapture":
+            var port = 8195
+            if let opts = args.first as? [String: Any], let p = opts["port"] as? Int { port = p }
+            if TunnelBridge.shared.sendStart(port: port) {
+                result = ["ok": true, "linkType": 1]
+            } else {
+                result = ["ok": false, "error": "隧道未连接，请先启用 VPN"]
+            }
+        case "stopCapture":
+            result = ["ok": TunnelBridge.shared.sendStop()]
+        case "capReady":
+            result = ["ok": true]
+        case "captureStatus":
+            result = ["capturing": TunnelBridge.shared.capturing]
+        case "smartDevices":
+            // 设备形状可能需实测微调（未验证），先按 PC 版结构给
+            result = ["devices": [["id": "ios0", "name": "iOS VPN", "desc": "小野 VPN 隧道", "recommend": true]],
+                      "recommendedId": "ios0"]
+        case "detectDevices":
+            result = ["ok": false, "error": "iOS 版无需选卡"]
+        case "probeGamePort":
+            result = ["ok": false, "error": "iOS 版无需探测"]
+        case "saveFile":
+            // PC 版按 path 保存；opts 的确切形状未验证，实测微调。
+            // 有 content → 写临时文件分享；无 content → 分享 pcap 导出缓冲。
+            let opts = (args.first as? [String: Any]) ?? [:]
+            if let content = opts["content"] as? String {
+                let filename = (opts["filename"] as? String) ?? (opts["path"] as? String) ?? "xiaoye-export.txt"
+                TunnelBridge.shared.shareTextFile(content: content, filename: filename)
+            } else {
+                TunnelBridge.shared.exportPcapViaShareSheet()
+            }
+            result = ["ok": true, "savedPath": "iOS-分享"]
+        case "showItemInFolder":
+            result = ["ok": true]
+        case "openExternal":
+            if let raw = args.first as? String, let url = URL(string: raw) {
+                UIApplication.shared.open(url)
+                result = ["ok": true]
+            } else if let dict = args.first as? [String: Any],
+                      let raw = dict["url"] as? String, let url = URL(string: raw) {
+                UIApplication.shared.open(url)
+                result = ["ok": true]
+            } else {
+                result = ["ok": false, "error": "invalid url"]
+            }
+        case "saveResult":
+            let content = (args.first as? String) ?? ""
+            TunnelBridge.shared.saveResult(content)
+            result = ["ok": true]
+        case "loadResult":
+            result = TunnelBridge.shared.loadResult()
+        case "openNearbyFloat", "toggleNearbyFloat":
+            FloatPiPController.shared.start()
+            result = ["ok": true]
+        case "closeNearbyFloat", "closeSelfWindow":
+            FloatPiPController.shared.stop()
+            result = ["ok": true]
+        case "isNearbyFloatOpen":
+            result = ["open": FloatPiPController.shared.isActive]
+        case "setFloatOpacity":
+            let p = (args.first as? Int) ?? (args.first as? Double).map({ Int($0) }) ?? 80
+            UserDefaults.standard.set(p, forKey: "yushang.float.opacity")
+            result = ["ok": true]
+        case "getFloatOpacity":
+            result = UserDefaults.standard.integer(forKey: "yushang.float.opacity")
+        case "hotspotOn", "hotspotOff":
+            result = ["ok": false, "error": "iOS 版无需热点"]
+        case "hotspotStatus":
+            result = ["hotspotActive": false]
+        case "hotspotEnv":
+            result = ["hotspotActive": false, "clients": []]
+        case "pcapRecordStart":
+            let st = TunnelBridge.shared.recordStatus()
+            result = ["ok": true, "path": "memory", "already": st.bytes > 0]
+        case "pcapRecordStop":
+            let st = TunnelBridge.shared.recordStatus()
+            result = ["ok": true, "bytes": st.bytes]
+        case "pcapRecordStatus":
+            let st = TunnelBridge.shared.recordStatus()
+            result = ["recording": TunnelBridge.shared.capturing, "path": "memory",
+                      "bytes": st.bytes, "error": "", "capped": st.capped]
+        case "exportPcap":
+            TunnelBridge.shared.exportPcapViaShareSheet()
+            result = ["ok": true, "path": "分享面板"]
+        case "notifyCollectionComplete":
+            if let payload = args.first as? [String: Any] {
+                NotifyCenter.shared.notifyCollection(payload: payload)
+            }
+            result = ["ok": true]
+        case "notifyRareSpawn":
+            if let payload = args.first as? [String: Any] {
+                NotifyCenter.shared.notifyRare(payload: payload)
+            }
+            result = ["ok": true]
+        case "getFloatWinState":
+            result = ["alwaysOnTop": true, "clickThrough": false, "hover": false]
+        case "setFloatClickThrough", "setFloatHover", "toggleFloatMini":
+            result = ["ok": true]
+        default:
+            result = ["ok": false, "error": "unknown invoke: \(name)"]
+        }
+
+        yushangResolve(id: id, value: result)
+    }
+
+    /// 回写 invoke 结果：__ysResolve(id, jsonText)
+    private func yushangResolve(id: Int, value: Any) {
+        guard JSONSerialization.isValidJSONObject(value) ||
+              value is String || value is NSNumber || value is Bool else {
+            NSLog("yushang invoke result not serializable for id \(id)")
+            return
+        }
+        var jsonText: String
+        if JSONSerialization.isValidJSONObject(value) {
+            guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+            jsonText = String(data: data, encoding: .utf8) ?? "null"
+        } else if let s = value as? String {
+            // 返回字符串时序列化成 JSON 字符串字面量（shim 端 parse 后得到原字符串）
+            guard let data = try? JSONSerialization.data(withJSONObject: [s]) else { return }
+            // data 形如 ["..."]，剥掉首尾的 [ ] 得到 "..."
+            let inner = String(data: data, encoding: .utf8) ?? "\"\""
+            jsonText = String(inner.dropFirst().dropLast())
+        } else {
+            jsonText = "\(value)"
+        }
+        yushangWebView?.evaluateJavaScript("window.__ysResolve(\(id), \(jsonText))",
+                                           completionHandler: nil)
+    }
+}

@@ -1,0 +1,71 @@
+import Foundation
+import UserNotifications
+
+// App 内共用通知名
+extension Notification.Name {
+    /// 抓包状态变化（capturing 等来自隧道 status 应答/事件）
+    static let yushangCaptureChanged = Notification.Name("yushang.capture.changed")
+    /// 隧道 IPC 连接状态变化
+    static let yushangTunnelChanged = Notification.Name("yushang.tunnel.changed")
+    /// PiP 悬浮窗开关状态变化
+    static let yushangPipChanged = Notification.Name("yushang.pip.changed")
+    /// 附近宠物数据更新（PiP fallback 面板用）
+    static let yushangFloatUpdate = Notification.Name("yushang.float.update")
+}
+
+/// 本地通知中心：采集完成通知 + 稀有出没通知（60 秒去重）
+final class NotifyCenter {
+
+    static let shared = NotifyCenter()
+
+    /// 稀有通知去重：key(title+body) → 上次发送时间戳
+    private var yushangDedup: [String: TimeInterval] = [:]
+    private let yushangDedupWindow: TimeInterval = 60
+
+    func requestAuthorization() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// 采集完成通知。payload 字段宽容解析（title/body 或 content/title 等）
+    func notifyCollection(payload: [String: Any]) {
+        let title = Self.yushangString(payload, keys: ["title", "title_cn"]) ?? "小野"
+        let body = Self.yushangString(payload, keys: ["body", "content", "message", "desc"]) ?? "采集完成"
+        yushangPost(title: title, body: body)
+    }
+
+    /// 稀有出没通知，60 秒内相同 title+body 去重
+    func notifyRare(payload: [String: Any]) {
+        let title = Self.yushangString(payload, keys: ["title", "name"]) ?? "稀有出没"
+        let body = Self.yushangString(payload, keys: ["body", "content", "message", "desc"]) ?? "发现稀有宠物"
+        let key = title + "|" + body
+        let now = Date().timeIntervalSince1970
+        if let last = yushangDedup[key], now - last < yushangDedupWindow {
+            return
+        }
+        yushangDedup[key] = now
+        // 顺手清理过期项，防止字典无限增长
+        yushangDedup = yushangDedup.filter { now - $0.value < yushangDedupWindow * 4 }
+        yushangPost(title: title, body: body)
+    }
+
+    // MARK: 私有
+
+    private func yushangPost(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.5, repeats: false)
+        let request = UNNotificationRequest(identifier: UUID().uuidString,
+                                            content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private static func yushangString(_ dict: [String: Any], keys: [String]) -> String? {
+        for k in keys {
+            if let s = dict[k] as? String, !s.isEmpty { return s }
+            if let n = dict[k] as? NSNumber { return n.stringValue }
+        }
+        return nil
+    }
+}
