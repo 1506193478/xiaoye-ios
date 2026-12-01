@@ -203,14 +203,19 @@ struct RootView: View {
     private func yushangActions() -> some View {
         VStack(spacing: 10) {
             Button {
-                diag.log("点击: 启用 VPN")
-                yushangEnableVPN()
+                if yushangVPNActive {
+                    diag.log("点击: 关闭 VPN")
+                    yushangDisableVPN()
+                } else {
+                    diag.log("点击: 开启 VPN")
+                    yushangEnableVPN()
+                }
             } label: {
                 HStack {
                     if yushangBusy {
                         ProgressView().tint(.white)
                     }
-                    Text(status.vpnConnected ? "VPN 已启用" : "启用 VPN")
+                    Text(yushangVPNActive ? "关闭 VPN" : "开启 VPN")
                         .font(.system(size: 16, weight: .semibold))
                 }
                 .foregroundColor(.white)
@@ -223,7 +228,6 @@ struct RootView: View {
                 )
             }
             .disabled(yushangBusy)
-            .opacity(status.vpnConnected ? 0.75 : 1)
 
             Button {
                 diag.log("点击: 打开控制台")
@@ -359,6 +363,13 @@ struct RootView: View {
         .padding(.horizontal, 20)
     }
 
+    private var yushangVPNActive: Bool {
+        switch status.vpnStatus {
+        case .connected, .connecting, .reasserting, .disconnecting: return true
+        default: return false
+        }
+    }
+
     // MARK: VPN 启用
 
     private func yushangEnableVPN() {
@@ -376,7 +387,26 @@ struct RootView: View {
                     return
                 }
                 let existing = managers ?? []
-                YushangDiag.shared.log("已有配置数=" + String(existing.count) + "，清理后重建")
+                // 复用同 bundle id 的既有配置：不再每次删除重建，避免每次点开启都弹「添加 VPN 配置」
+                if let reusable = existing.first(where: { m in
+                    (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == "com.yushang.xiaoye.tunnel"
+                }) {
+                    YushangDiag.shared.log("复用既有配置（已有=" + String(existing.count) + "），直接启动")
+                    YushangVPN.yushangManager = reusable
+                    reusable.isEnabled = true
+                    reusable.saveToPreferences { saveError in
+                        DispatchQueue.main.async {
+                            if let saveError {
+                                status.yushangSetError(saveError, prefix: "保存配置失败")
+                                yushangBusy = false
+                                return
+                            }
+                            yushangStartTunnel(reusable)
+                        }
+                    }
+                    return
+                }
+                YushangDiag.shared.log("无可用配置（已有=" + String(existing.count) + "），清理后新建")
                 // 上一次失败可能留下半残配置，复用它会持续 #1，先全部移除
                 yushangRemoveAll(existing, index: 0) {
                     yushangCreateFresh()
@@ -434,23 +464,43 @@ struct RootView: View {
                     return
                 }
                 YushangDiag.shared.log("saveToPreferences OK，重载并启动")
-                manager.loadFromPreferences { reloadError in
-                    DispatchQueue.main.async {
-                        if let reloadError {
-                            status.yushangSetError(reloadError, prefix: "重载配置失败")
-                            yushangBusy = false
-                            return
-                        }
-                        YushangDiag.shared.log("isEnabled=\(manager.isEnabled) status=\(manager.connection.status.rawValue)")
-                        do {
-                            try manager.connection.startVPNTunnel()
-                            YushangDiag.shared.log("startVPNTunnel 已调用")
-                        } catch {
-                            status.yushangSetError(error, prefix: "startVPNTunnel 抛出")
-                        }
-                        yushangBusy = false
-                    }
+                yushangStartTunnel(manager)
+            }
+        }
+    }
+
+    private func yushangStartTunnel(_ manager: NETunnelProviderManager) {
+        manager.loadFromPreferences { reloadError in
+            DispatchQueue.main.async {
+                if let reloadError {
+                    status.yushangSetError(reloadError, prefix: "重载配置失败")
+                    yushangBusy = false
+                    return
                 }
+                YushangDiag.shared.log("isEnabled=\(manager.isEnabled) status=\(manager.connection.status.rawValue)")
+                do {
+                    try manager.connection.startVPNTunnel()
+                    YushangDiag.shared.log("startVPNTunnel 已调用")
+                } catch {
+                    status.yushangSetError(error, prefix: "startVPNTunnel 抛出")
+                }
+                yushangBusy = false
+            }
+        }
+    }
+
+    private func yushangDisableVPN() {
+        yushangBusy = true
+        let stop = {
+            YushangVPN.yushangManager?.connection.stopVPNTunnel()
+            YushangDiag.shared.log("stopVPNTunnel 已调用")
+            yushangBusy = false
+        }
+        if YushangVPN.yushangManager != nil { stop(); return }
+        NETunnelProviderManager.loadAllFromPreferences { managers, _ in
+            DispatchQueue.main.async {
+                if let m = managers?.first { YushangVPN.yushangManager = m }
+                stop()
             }
         }
     }

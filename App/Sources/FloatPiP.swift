@@ -202,6 +202,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangRenderTimer: Timer?
     private var yushangPipPossibleObservation: NSKeyValueObservation?
     private var yushangLoggedEnqueueError = false
+    private var yushangTimebase: CMTimebase?
+    private var yushangFrameIndex: Int64 = 0
 
     // MARK: 数据入口（WebShell floatData 消息）
 
@@ -254,6 +256,11 @@ final class FloatPiPController: NSObject, ObservableObject {
         let displayLayer = layerHost.yushangDisplayLayer
         displayLayer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
         displayLayer.preventsDisplaySleepDuringVideoPlayback = false
+        yushangSetupTimebase(displayLayer)
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(yushangLayerDecodeFailed(_:)),
+                                               name: .AVSampleBufferDisplayLayerFailedToDecode,
+                                               object: displayLayer)
 
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: displayLayer,
@@ -278,6 +285,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     }
 
     private func yushangStop() {
+        NotificationCenter.default.removeObserver(self, name: .AVSampleBufferDisplayLayerFailedToDecode, object: nil)
+        yushangTimebase = nil
         yushangRenderTimer?.invalidate()
         yushangRenderTimer = nil
         yushangPipController?.stopPictureInPicture()
@@ -340,6 +349,32 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     // MARK: 帧定时器
 
+    /// AVSampleBufferDisplayLayer 必须先有控制时间基并处于「播放」状态，
+    /// 否则系统判定无时间轴推进，PiP 永远停在转圈占位图。
+    private func yushangSetupTimebase(_ layer: AVSampleBufferDisplayLayer) {
+        var tb: CMTimebase?
+        let status = CMTimebaseCreateWithMasterClock(allocator: kCFAllocatorDefault,
+                                                     masterClock: CMClockGetHostTimeClock(),
+                                                     timebaseOut: &tb)
+        guard status == noErr, let timebase = tb else {
+            YushangDiag.shared.log("PiP 时间基创建失败 status=\(status)")
+            return
+        }
+        CMTimebaseSetTime(timebase, time: .zero)
+        CMTimebaseSetRate(timebase, rate: 1.0)
+        layer.controlTimebase = timebase
+        yushangTimebase = timebase
+        yushangFrameIndex = 0
+        YushangDiag.shared.log("PiP 时间基已就绪")
+    }
+
+    @objc private func yushangLayerDecodeFailed(_ note: Notification) {
+        let key = AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey
+        let err = note.userInfo?[key] as? Error
+        YushangDiag.shared.log("PiP 解码失败: " + (err?.localizedDescription ?? "未知"))
+        yushangLayerHost?.yushangDisplayLayer.flush()
+    }
+
     private func yushangRequireTimer() {
         guard yushangRenderTimer == nil else { return }
         let t = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -354,6 +389,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     private func yushangRenderFrame() {
         guard let layerHost = yushangLayerHost else { return }
         let displayLayer = layerHost.yushangDisplayLayer
+        // 系统打断（切后台/PiP 转场）后层会要求 flush，不 flush 就一直不恢复渲染
+        if displayLayer.requiresFlushToResumeDecoding { displayLayer.flush() }
         guard displayLayer.isReadyForMoreMediaData else { return }
         guard let hostView = yushangHosting?.view, hostView.bounds.width > 0 else { return }
 
@@ -389,9 +426,10 @@ final class FloatPiPController: NSObject, ObservableObject {
                                                      imageBuffer: buffer,
                                                      formatDescriptionOut: &format)
         guard let format else { return }
+        yushangFrameIndex += 1
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 10),
-            presentationTimeStamp: CMClockGetTime(CMClock.hostTimeClock),
+            presentationTimeStamp: CMTime(value: yushangFrameIndex, timescale: 10),
             decodeTimeStamp: CMTime.invalid)
         var sample: CMSampleBuffer?
         CMSampleBufferCreateForImageBuffer(allocator: nil,

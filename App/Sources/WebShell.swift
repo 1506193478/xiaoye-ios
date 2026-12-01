@@ -106,6 +106,36 @@ extension WebShell: WKNavigationDelegate {
         if TunnelBridge.shared.tunnelConnected && !TunnelBridge.shared.capturing {
             _ = TunnelBridge.shared.sendStart()
         }
+        // 关键：H5 的解析器只在自己点过「开始抓包」后才订阅 pcap，
+        // 原生侧单方面开抓它不认。这里在页面里自动点一次按钮，走完整的页面状态机。
+        yushangAutoClickStartCapture()
+    }
+
+    /// 在 H5 页面里自动点击「开始抓包/开始获取/开始采集」按钮
+    private func yushangAutoClickStartCapture() {
+        let js = """
+        (function(){
+          if (window.__ysAutoStartTried) return;
+          window.__ysAutoStartTried = true;
+          var tries = 0;
+          var timer = setInterval(function(){
+            tries++;
+            var all = document.querySelectorAll('button, uni-button, [class*=btn], [class*=Btn], [class*=button], span, div');
+            for (var i = 0; i < all.length; i++) {
+              var el = all[i];
+              var txt = (el.innerText || '').trim();
+              if (!txt || txt.length > 12) continue;
+              if (txt.indexOf('开始') !== 0) continue;
+              if (el.offsetParent === null) continue;
+              try { el.click(); console.warn('[autoStart] clicked: ' + txt); } catch (e) { console.warn('[autoStart] click error'); }
+              clearInterval(timer);
+              return;
+            }
+            if (tries >= 25) { console.warn('[autoStart] button not found'); clearInterval(timer); }
+          }, 600);
+        })();
+        """
+        yushangWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -139,7 +169,12 @@ extension WebShell: WKScriptMessageHandler {
                                didReceive message: WKScriptMessage) {
         switch message.name {
         case "log":
-            NSLog("yushang[h5] %@", "\(message.body)")
+            let text = "\(message.body)"
+            if text.contains("[autoStart]") {
+                YushangDiag.shared.log("h5: " + text)
+            } else {
+                NSLog("yushang[h5] %@", text)
+            }
         case "floatData":
             // Shim 1 秒读 localStorage 附近数据推上来
             if let dict = message.body as? [String: Any] {
