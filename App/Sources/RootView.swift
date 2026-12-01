@@ -122,8 +122,7 @@ struct RootView: View {
             TunnelBridge.shared.start()
             // H5 解析器必须常驻：不打开控制台也要加载，否则永远解析不到数据
             WebShell.shared.loadHome()
-            NotifyCenter.shared.requestAuthorization()
-            // 读已有配置（含上次安装残留），顺便拿到真实状态
+            NotifyCenter.shared.requestAuthorization()            // 读已有配置（含上次安装残留），顺便拿到真实状态
             NETunnelProviderManager.loadAllFromPreferences { managers, error in
                 DispatchQueue.main.async {
                     if let error {
@@ -191,11 +190,23 @@ struct RootView: View {
         }
     }
 
-    // MARK: 操作区
+    // MARK: 操作区（开关 / 设置 / 调试 三组）
+
+    @ViewBuilder
+    private func yushangSectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(yushangText.opacity(0.45))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22)
+            .padding(.top, 2)
+    }
 
     @ViewBuilder
     private func yushangActions() -> some View {
         VStack(spacing: 10) {
+            // ── 开关 ──
+            yushangSectionTitle("开关")
             Button {
                 if yushangVPNActive {
                     diag.log("点击: 关闭 VPN")
@@ -224,23 +235,6 @@ struct RootView: View {
             .disabled(yushangBusy)
 
             Button {
-                diag.log("点击: 打开控制台")
-                yushangShowConsole = true
-            } label: {
-                Text("打开控制台")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(yushangText)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.white.opacity(0.08))
-                            .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-                    )
-            }
-
-            Button {
                 diag.log("点击: 悬浮窗 toggle（当前 isActive=\(FloatPiPController.shared.isActive)）")
                 FloatPiPController.shared.toggle()
             } label: {
@@ -257,13 +251,15 @@ struct RootView: View {
                     )
             }
 
+            // ── 设置 ──
+            yushangSectionTitle("设置")
             Button {
                 diag.log("点击: 悬浮窗设置")
                 yushangShowSettings = true
             } label: {
                 HStack {
                     Image(systemName: "gearshape.fill")
-                    Text("悬浮窗设置")
+                    Text("悬浮窗设置（高度 / 条目 / 徽标）")
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(yushangText)
@@ -275,6 +271,25 @@ struct RootView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14)
                             .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                 )
+            }
+
+            // ── 调试 ──
+            yushangSectionTitle("调试")
+            Button {
+                diag.log("点击: 打开控制台")
+                yushangShowConsole = true
+            } label: {
+                Text("打开控制台（H5 解析界面）")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(yushangText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(Color.white.opacity(0.05))
+                            .overlay(RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    )
             }
         }
         .padding(.horizontal, 20)

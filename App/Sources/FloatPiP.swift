@@ -11,25 +11,72 @@ struct FloatData: Decodable {
     struct Row: Decodable {
         var key: String?
         var name: String?
+        var cfgId: Int?
+        var level: Int?
         var weightPct: Double?
+        var heightPct: Double?
+        var voice: Double?
         var voice100: Bool?
+        var voice100Sign: String?
         var voice100Label: String?
         var stale: Bool?
         var rare: Bool?
+        var kindLabels: [String]?
+        var distanceM: Double?
+        var bearingArrow: String?
+        var bearingLabel: String?
 
         enum RK: String, CodingKey {
-            case key, name, weightPct, voice100, voice100Label, stale, rare
+            case key, name, cfgId, level, weightPct, heightPct, voice, voice100, voice100Sign
+            case voice100Label, stale, rare, kindLabels, distanceM
+            case bearing
+        }
+
+        struct Bearing: Decodable {
+            var arrow: String?
+            var label: String?
         }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: RK.self)
             key = try? c.decodeIfPresent(String.self, forKey: .key)
             name = try? c.decodeIfPresent(String.self, forKey: .name)
+            cfgId = try? c.decodeIfPresent(Int.self, forKey: .cfgId)
+            level = try? c.decodeIfPresent(Int.self, forKey: .level)
             weightPct = Self.yushangNumber(c, forKey: .weightPct)
+            heightPct = Self.yushangNumber(c, forKey: .heightPct)
+            voice = Self.yushangNumber(c, forKey: .voice)
             voice100 = Self.yushangBool(c, forKey: .voice100)
+            voice100Sign = try? c.decodeIfPresent(String.self, forKey: .voice100Sign)
             voice100Label = try? c.decodeIfPresent(String.self, forKey: .voice100Label)
             stale = Self.yushangBool(c, forKey: .stale)
             rare = Self.yushangBool(c, forKey: .rare)
+            kindLabels = try? c.decodeIfPresent([String].self, forKey: .kindLabels)
+            distanceM = Self.yushangNumber(c, forKey: .distanceM)
+            if let b = try? c.decodeIfPresent(Bearing.self, forKey: .bearing) {
+                bearingArrow = b.arrow
+                bearingLabel = b.label
+            }
+        }
+
+        /// H5 判据同源：weightPct>=98 大块头，<=2 小不点
+        var yushangIsGiant: Bool { (weightPct ?? 0) >= 98 }
+        var yushangIsTiny: Bool { (weightPct ?? 100) <= 2 }
+
+        /// 稀有综合判定（H5 mk() 同源）：rare 或 voice100 或大块头/小不点
+        var yushangIsRare: Bool {
+            rare == true || voice100 == true || yushangIsGiant || yushangIsTiny
+        }
+
+        /// ±100dB 徽标文案
+        var yushangVoiceText: String? {
+            if voice100 != true { return nil }
+            if let l = voice100Label, !l.isEmpty { return l }
+            switch voice100Sign {
+            case "low": return "-100dB"
+            case "high": return "+100dB"
+            default: return "±100dB"
+            }
         }
 
         /// Double 或 "98%" 式字符串都接受
@@ -57,6 +104,22 @@ struct FloatData: Decodable {
     /// 战斗对手（H5 payload 的 battle 块，非战斗时为 null 或缺 baseConfId）
     var battle: Battle?
 
+    /// 稀有目标计数（H5 同源判定：rare 标记 / ±100dB / 大块头 / 小不点）
+    var yushangRareCount: Int {
+        let n = rows.filter { $0.yushangIsRare && $0.stale != true }.count
+        return max(n, rare == true ? 1 : 0)
+    }
+
+    /// 渲染顺序：稀有置顶 → 正常 → 离屏
+    var yushangSortedRows: [Row] {
+        let sorted = rows.sorted { a, b in
+            let ra = a.yushangIsRare ? 0 : (a.stale == true ? 2 : 1)
+            let rb = b.yushangIsRare ? 0 : (b.stale == true ? 2 : 1)
+            return ra < rb
+        }
+        return sorted
+    }
+
     enum FK: String, CodingKey {
         case name, weightPct, voice100, rare, list, rows, battle
     }
@@ -71,9 +134,12 @@ struct FloatData: Decodable {
         var weightPct: Double?
         var voice: Double?
         var voiceText: String?
+        var natureName: String?
+        var medals: [String]?
 
         enum BK: String, CodingKey {
             case baseConfId, name, level, height, heightPct, weight, weightPct, voice, voiceText
+            case natureName, medals
         }
 
         init(from decoder: Decoder) throws {
@@ -87,6 +153,8 @@ struct FloatData: Decodable {
             weightPct = Self.yushangNum(c, .weightPct)
             voice = Self.yushangNum(c, .voice)
             voiceText = try? c.decodeIfPresent(String.self, forKey: .voiceText)
+            natureName = try? c.decodeIfPresent(String.self, forKey: .natureName)
+            medals = try? c.decodeIfPresent([String].self, forKey: .medals)
         }
 
         static func yushangNum(_ c: KeyedDecodingContainer<BK>, _ k: BK) -> Double? {
@@ -116,7 +184,12 @@ struct FloatData: Decodable {
         } else if let n = try? c.decodeIfPresent(Int.self, forKey: .voice100) {
             voice100 = n != 0
         }
-        rare = try? c.decodeIfPresent(Bool.self, forKey: .rare)
+        // H5 顶层 rare 是「稀有数量」(payload.rare > 0 判定)，Bool 或数字都接受
+        if let b = try? c.decodeIfPresent(Bool.self, forKey: .rare) {
+            rare = b
+        } else if let n = try? c.decodeIfPresent(Int.self, forKey: .rare) {
+            rare = n > 0
+        }
         if let decoded = try? c.decodeIfPresent([Row].self, forKey: .list) {
             rows = decoded
         } else if let decoded = try? c.decodeIfPresent([Row].self, forKey: .rows) {
@@ -124,6 +197,7 @@ struct FloatData: Decodable {
         } else {
             rows = []
         }
+        battle = try? c.decodeIfPresent(Battle.self, forKey: .battle)
     }
 }
 
@@ -149,6 +223,9 @@ struct FloatCanvas: View {
                 )
             VStack(alignment: .leading, spacing: 8) {
                 yushangHeader
+                if data.yushangRareCount > 0 {
+                    yushangRareBanner(data.yushangRareCount)
+                }
                 if let battle = data.battle, battle.yushangActive {
                     yushangBattle(battle)
                 }
@@ -161,7 +238,34 @@ struct FloatCanvas: View {
         }
     }
 
-    /// 战斗对手块：红标「战斗中」+ 名字 + Lv + 身高/体重/声纹
+    /// 稀有事件置顶横幅：rare 行存在时卡片顶部弹提示（大块头/小不点/±100dB 同源判定）
+    @ViewBuilder
+    private func yushangRareBanner(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text("⚠")
+                .font(.system(size: 13, weight: .bold))
+            Text(count == 1 ? "稀有精灵出现！" : "稀有精灵 ×\(count)")
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+            Spacer()
+            if let first = data.rows.first(where: { $0.yushangIsRare }) {
+                Text(first.name ?? "")
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(
+            LinearGradient(colors: [Color(red: 0.85, green: 0.55, blue: 0.15),
+                                    Color(red: 0.9, green: 0.3, blue: 0.35)],
+                           startPoint: .leading, endPoint: .trailing)
+                .opacity(0.9)
+        )
+    }
+
+    /// 战斗对手块：红标「战斗中」+ 名字 + Lv + 身高/体重/声纹/性格/牌子
     @ViewBuilder
     private func yushangBattle(_ b: FloatData.Battle) -> some View {
         HStack(spacing: 10) {
@@ -206,6 +310,28 @@ struct FloatCanvas: View {
                     }
                     Spacer()
                 }
+                if b.natureName != nil || (b.medals?.isEmpty == false) {
+                    HStack(spacing: 6) {
+                        if let nat = b.natureName, !nat.isEmpty {
+                            Text(nat)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color.white.opacity(0.75))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.white.opacity(0.10)))
+                        }
+                        ForEach(b.medals ?? [], id: \.self) { m in
+                            Text(m)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Self.yushangMedalColor(m)))
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 1)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -215,6 +341,17 @@ struct FloatCanvas: View {
     private func yushangPctSuffix(_ pct: Double?) -> String {
         guard let pct else { return "" }
         return "（\(Int(pct))%）"
+    }
+
+    /// 牌子配色：大块头红 / 小不点蓝 / 婉转声金 / 粗嗓门紫
+    static func yushangMedalColor(_ medal: String) -> Color {
+        switch medal {
+        case "大块头": return Color(red: 0.85, green: 0.35, blue: 0.4)
+        case "小不点": return Color(red: 0.35, green: 0.55, blue: 0.95)
+        case "婉转声": return Color(red: 0.9, green: 0.65, blue: 0.25)
+        case "粗嗓门": return Color(red: 0.6, green: 0.4, blue: 0.9)
+        default: return Color.white.opacity(0.2)
+        }
     }
 
     @ViewBuilder
@@ -253,7 +390,8 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private var yushangRows: some View {
-        ForEach(Array(data.rows.prefix(6).enumerated()), id: \.offset) { _, row in
+        // 行数上限由 YushangFloatSettings.yushangApply 已截断，这里不再二次截断
+        ForEach(Array(data.yushangSortedRows.enumerated()), id: \.offset) { _, row in
             yushangRow(row)
         }
         Spacer(minLength: 12)
@@ -264,14 +402,27 @@ struct FloatCanvas: View {
         HStack(spacing: 10) {
             yushangDot(row)
             Text(row.name ?? row.key ?? "-")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: row.yushangIsRare ? .semibold : .medium))
                 .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
                 .lineLimit(1)
             Spacer()
             yushangWeightBadge(row)
             yushangVoiceBadge(row)
+            yushangDistanceLabel(row)
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 距离/方位（H5 dk() 同源：箭头 + 方位 + 距离）
+    @ViewBuilder
+    private func yushangDistanceLabel(_ row: FloatData.Row) -> some View {
+        if let d = row.distanceM {
+            let arrow = row.bearingArrow ?? ""
+            let text = arrow + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000))
+            Text(text)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(Color.white.opacity(0.45))
+        }
     }
 
     @ViewBuilder
@@ -287,20 +438,25 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private func yushangWeightBadge(_ row: FloatData.Row) -> some View {
-        if let w = row.weightPct {
+        if let w = row.weightPct, YushangFloatSettings.yushangShowWeight {
             Text("体重 \(Int(w))%")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Color(red: 0.6, green: 0.85, blue: 1.0))
+                .foregroundColor(row.yushangIsGiant || row.yushangIsTiny
+                                 ? .white
+                                 : Color(red: 0.6, green: 0.85, blue: 1.0))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(row.yushangIsGiant || row.yushangIsTiny
+                          ? Self.yushangMedalColor(row.yushangIsGiant ? "大块头" : "小不点")
+                          : Color.white.opacity(0.08)))
         }
     }
 
     @ViewBuilder
     private func yushangVoiceBadge(_ row: FloatData.Row) -> some View {
-        if row.voice100 == true {
-            Text(row.voice100Label ?? "±100dB")
+        if row.yushangVoiceText != nil, YushangFloatSettings.yushangShowVoice {
+            Text(row.yushangVoiceText ?? "±100dB")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
                 .padding(.horizontal, 7)

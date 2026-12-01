@@ -14,7 +14,9 @@ extension Notification.Name {
 }
 
 /// 本地通知中心：采集完成通知 + 稀有出没通知（60 秒去重）
-final class NotifyCenter {
+/// 前台也要弹横幅（默认前台静默，靠 delegate 打开 banner）——
+/// 游戏切后台时，稀有出没提醒就是靠这条横幅做到「置顶弹窗」效果。
+final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
 
     static let shared = NotifyCenter()
 
@@ -22,8 +24,20 @@ final class NotifyCenter {
     private var yushangDedup: [String: TimeInterval] = [:]
     private let yushangDedupWindow: TimeInterval = 60
 
+    override private init() {
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+    }
+
     func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// 前台横幅展示（iOS 14+ banner）
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 
     /// 采集完成通知。payload 字段宽容解析（title/body 或 content/title 等）

@@ -38,17 +38,17 @@ enum YushangFloatSettings {
         return CGSize(width: round(h * 16 / 9), height: h)
     }
 
-    /// 按设置变换数据（渲染前调用）
+    /// 按设置变换数据（渲染前调用）。
+    /// 只截断行数和稀有角标；体重/±100dB 的显示开关由 FloatCanvas 读取，
+    /// 不置 nil——置 nil 会连「大块头/小不点」判定一起毁掉（判定要用原始 pct）。
     static func yushangApply(_ d: FloatData) -> FloatData {
         var out = d
         if !yushangShowRareBadge { out.rare = false }
         var rows = d.rows
-        if rows.count > yushangMaxRows { rows = Array(rows.prefix(yushangMaxRows)) }
-        if !yushangShowWeight {
-            rows = rows.map { var r = $0; r.weightPct = nil; return r }
-        }
-        if !yushangShowVoice {
-            rows = rows.map { var r = $0; r.voice100 = false; return r }
+        if rows.count > yushangMaxRows {
+            // 稀有置顶后再截断，保证稀有事件不被截掉
+            let sorted = out.yushangSortedRows
+            rows = Array(sorted.prefix(yushangMaxRows))
         }
         out.rows = rows
         return out
