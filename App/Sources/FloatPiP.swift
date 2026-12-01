@@ -253,7 +253,8 @@ final class FloatPiPController: NSObject, ObservableObject {
         displayLayer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
         displayLayer.videoGravity = .resizeAspect
         displayLayer.preventsDisplaySleepDuringVideoPlayback = false
-        yushangSetupTimebase(displayLayer)
+        // 不使用控制时间基：静态卡靠 DisplayImmediately 直推，时间基缺失反而会积累「迟到帧」被判丢弃
+        displayLayer.controlTimebase = nil
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(yushangLayerDecodeFailed(_:)),
                                                name: .AVSampleBufferDisplayLayerFailedToDecode,
@@ -312,9 +313,10 @@ final class FloatPiPController: NSObject, ObservableObject {
 
         let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
         lv.backgroundColor = .clear
-        lv.alpha = 0.01
+        // 不透明且置于内容之下：alpha<1 时渲染器常被判不可见，帧入队也不上屏
+        lv.alpha = 1.0
         lv.isUserInteractionEnabled = false
-        rootView.addSubview(lv)
+        rootView.insertSubview(lv, at: 0)
         yushangLayerHost = lv
         YushangDiag.shared.log("PiP 源视图已挂载 onScreen=\(lv.window != nil)")
     }
@@ -436,7 +438,7 @@ final class FloatPiPController: NSObject, ObservableObject {
             displayLayer.enqueue(sample)
             yushangEnqueuedFrames += 1
             if yushangEnqueuedFrames % 30 == 1 {
-                YushangDiag.shared.log("PiP 已入队 \(yushangEnqueuedFrames) 帧")
+                YushangDiag.shared.log("PiP 帧=\(yushangEnqueuedFrames) status=\(displayLayer.status.rawValue) err=\(displayLayer.error?.localizedDescription ?? "无") bounds=\(Int(displayLayer.bounds.width))x\(Int(displayLayer.bounds.height))")
             }
             if let err = displayLayer.error, !yushangLoggedEnqueueError {
                 yushangLoggedEnqueueError = true
