@@ -49,9 +49,17 @@ final class YushangDiag: ObservableObject {
     }
 
     var allText: String {
-        yushangLock.lock()
-        defer { yushangLock.unlock() }
-        return (try? String(contentsOf: yushangFileURL, encoding: .utf8)) ?? lines.joined(separator: "\n")
+        // App Group 文件常是空文件（容器拿不到时），空则回退内存行，避免「复制出来没字」
+        let fileText = (try? String(contentsOf: yushangFileURL, encoding: .utf8)) ?? ""
+        if !fileText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return fileText
+        }
+        if Thread.isMainThread {
+            return lines.joined(separator: "\n")
+        }
+        var joined = ""
+        DispatchQueue.main.sync { joined = self.lines.joined(separator: "\n") }
+        return joined
     }
 
     private func append(_ line: String) {
