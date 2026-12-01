@@ -90,6 +90,9 @@ struct FloatData: Decodable {
 struct FloatCanvas: View {
     var data: FloatData
 
+    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
+    private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 18)
@@ -103,74 +106,106 @@ struct FloatCanvas: View {
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                 )
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Color(red: 0.45, green: 0.5, blue: 1.0))
-                        .frame(width: 10, height: 10)
-                    Text("小野 · 附近")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(Color(red: 0.9, green: 0.93, blue: 1.0))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Spacer()
-                    if data.rare == true {
-                        Text("稀有")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-
+                yushangHeader
                 if data.rows.isEmpty {
-                    Spacer()
-                    Text("暂无附近数据")
-                        .font(.system(size: 14))
-                        .foregroundColor(Color.white.opacity(0.4))
-                        .frame(maxWidth: .infinity)
-                    Spacer()
+                    yushangEmpty
                 } else {
-                    ForEach(Array(data.rows.prefix(6).enumerated()), id: \.offset) { _, row in
-                        HStack(spacing: 10) {
-                            Circle()
-                                .fill(row.rare == true
-                                      ? Color(red: 0.9, green: 0.3, blue: 0.35)
-                                      : (row.stale == true
-                                         ? Color.white.opacity(0.25)
-                                         : Color(red: 0.45, green: 0.5, blue: 1.0)))
-                                .frame(width: 7, height: 7)
-                            Text(row.name ?? row.key ?? "-")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(row.stale == true
-                                                 ? Color.white.opacity(0.45)
-                                                 : Color(red: 0.9, green: 0.93, blue: 1.0))
-                                .lineLimit(1)
-                            Spacer()
-                            if let w = row.weightPct {
-                                Text("体重 \(Int(w))%")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(Color(red: 0.6, green: 0.85, blue: 1.0))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
-                            }
-                            if row.voice100 == true {
-                                Text(row.voice100Label ?? "±100dB")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4, alpha: 1))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    Spacer(minLength: 12)
+                    yushangRows
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var yushangHeader: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(yushangAccent)
+                .frame(width: 10, height: 10)
+            Text("小野 · 附近")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(yushangText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Spacer()
+            if data.rare == true {
+                Text("稀有")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+    }
+
+    @ViewBuilder
+    private var yushangEmpty: some View {
+        Spacer()
+        Text("暂无附近数据")
+            .font(.system(size: 14))
+            .foregroundColor(Color.white.opacity(0.4))
+            .frame(maxWidth: .infinity)
+        Spacer()
+    }
+
+    @ViewBuilder
+    private var yushangRows: some View {
+        ForEach(Array(data.rows.prefix(6).enumerated()), id: \.offset) { _, row in
+            yushangRow(row)
+        }
+        Spacer(minLength: 12)
+    }
+
+    @ViewBuilder
+    private func yushangRow(_ row: FloatData.Row) -> some View {
+        HStack(spacing: 10) {
+            yushangDot(row)
+            Text(row.name ?? row.key ?? "-")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
+                .lineLimit(1)
+            Spacer()
+            yushangWeightBadge(row)
+            yushangVoiceBadge(row)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func yushangDot(_ row: FloatData.Row) -> some View {
+        if row.rare == true {
+            Circle().fill(Color(red: 0.9, green: 0.3, blue: 0.35)).frame(width: 7, height: 7)
+        } else if row.stale == true {
+            Circle().fill(Color.white.opacity(0.25)).frame(width: 7, height: 7)
+        } else {
+            Circle().fill(yushangAccent).frame(width: 7, height: 7)
+        }
+    }
+
+    @ViewBuilder
+    private func yushangWeightBadge(_ row: FloatData.Row) -> some View {
+        if let w = row.weightPct {
+            Text("体重 \(Int(w))%")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(red: 0.6, green: 0.85, blue: 1.0))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+        }
+    }
+
+    @ViewBuilder
+    private func yushangVoiceBadge(_ row: FloatData.Row) -> some View {
+        if row.voice100 == true {
+            Text(row.voice100Label ?? "±100dB")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4, alpha: 1))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
         }
     }
 }
