@@ -207,11 +207,23 @@ final class FloatPiPController: NSObject, ObservableObject {
         guard JSONSerialization.isValidJSONObject(dict),
               let data = try? JSONSerialization.data(withJSONObject: dict),
               let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
-        let signature = Self.yushangSignature(parsed)
-        currentData = parsed
+        let applied = YushangFloatSettings.yushangApply(parsed)
+        let signature = Self.yushangSignature(applied)
+        currentData = applied
         guard signature != yushangLastSignature else { return }
         yushangLastSignature = signature
         yushangScheduleRefresh()
+    }
+
+    /// 设置面板改动后调用：重算签名并强制重渲染
+    func yushangSettingsChanged() {
+        let applied = YushangFloatSettings.yushangApply(currentData)
+        yushangLastSignature = Self.yushangSignature(applied)
+        currentData = applied
+        if yushangStarted {
+            yushangLastRenderAt = .distantPast
+            yushangScheduleRefresh()
+        }
     }
 
     private static func yushangSignature(_ d: FloatData) -> String {

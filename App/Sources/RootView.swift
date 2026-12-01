@@ -80,6 +80,7 @@ struct RootView: View {
     @StateObject private var status = YushangStatusModel()
     @StateObject private var diag = YushangDiag.shared
     @State private var yushangShowConsole = false
+    @State private var yushangShowSettings = false
     @State private var yushangBusy = false
     @State private var yushangTaps = 0
 
@@ -152,6 +153,9 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $yushangShowConsole) {
             YushangConsoleView()
+        }
+        .sheet(isPresented: $yushangShowSettings) {
+            YushangFloatSettingsView()
         }
     }
 
@@ -263,6 +267,26 @@ struct RootView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14)
                                 .strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
                     )
+            }
+
+            Button {
+                diag.log("点击: 悬浮窗设置")
+                yushangShowSettings = true
+            } label: {
+                HStack {
+                    Image(systemName: "gearshape.fill")
+                    Text("悬浮窗设置")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(yushangText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color.white.opacity(0.05))
+                        .overlay(RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                )
             }
         }
         .padding(.horizontal, 20)
