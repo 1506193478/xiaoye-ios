@@ -410,7 +410,10 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate, AVPictureInP
         // PiP 尺寸变化：无需处理，层内容自动缩放
     }
 
-    var isPlaybackPaused: Bool { false }
+    /// 新版 SDK 把该 getter 导入为方法而非属性，名字以编译提示为准
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
+        false
+    }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     skipByInterval skipInterval: CMTime,
