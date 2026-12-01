@@ -262,7 +262,7 @@ extension WebShell: WKScriptMessageHandler {
         case "loadResult":
             result = TunnelBridge.shared.loadResult()
         case "openNearbyFloat", "toggleNearbyFloat":
-            FloatPiPController.shared.start()
+            FloatPiPController.shared.requestStart(fromUser: false)
             result = ["ok": true]
         case "closeNearbyFloat", "closeSelfWindow":
             FloatPiPController.shared.stop()

@@ -11,6 +11,22 @@ final class YushangFloatWindow {
     private var yushangHost: UIHostingController<FloatCanvas>?
     private(set) var visible = false
 
+    /// 卡片内容视图（有渲染内容）。PiP 的 activeVideoCallSourceView 需要非空内容的在屏视图，
+    /// 空透明 UIView 会导致 startPictureInPicture 静默失败——App 内浮窗本体就是 source。
+    var yushangHostView: UIView? {
+        yushangHost?.view
+    }
+
+    /// PiP 活动期间压住 App 内浮窗（保留窗口层级不销毁，source 仍有效）
+    func yushangSetSuppressed(_ sup: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let win = self.yushangWin else { return }
+            self.yushangSuppressed = sup
+            win.alpha = sup ? 0 : 1
+            win.isUserInteractionEnabled = !sup
+        }
+    }
+
     // MARK: 显示 / 隐藏
 
     func show() {
@@ -20,6 +36,8 @@ final class YushangFloatWindow {
     func hide() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // PiP 正在使用卡片视图作 source 时只压暗，不销毁
+            if self.yushangSuppressed { return }
             self.yushangWin?.isHidden = true
             self.yushangWin = nil
             self.yushangHost = nil
@@ -27,6 +45,8 @@ final class YushangFloatWindow {
             UserDefaults.standard.set(false, forKey: "yushang_float_win_visible")
         }
     }
+
+    private var yushangSuppressed = false
 
     func toggle() {
         DispatchQueue.main.async { [weak self] in

@@ -490,9 +490,12 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangPip: AVPictureInPictureController?
     private var yushangPossibleObs: NSKeyValueObservation?
     private var yushangStartWork: DispatchWorkItem?
+    private var yushangWatchdog: DispatchWorkItem?
     private var yushangStarted = false
     private var yushangPipRequested = false
     private var yushangAttempt = 0
+    /// 用户手动关闭的时间戳：H5 的 openNearbyFloat 自动拉起要尊重它
+    private var yushangUserStoppedAt: Date?
 
     private static let yushangMaxAttempts = 20
 
@@ -535,22 +538,39 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     // MARK: 开关
 
-    func start() { DispatchQueue.main.async { self.yushangStart() } }
-    func stop() { DispatchQueue.main.async { self.yushangStop() } }
-
-    func toggle() {
+    /// H5 openNearbyFloat 走这里：用户刚手动关闭（60 秒内）时不自动拉起，避免和 toggle 打架
+    func requestStart(fromUser: Bool) {
         DispatchQueue.main.async {
-            if self.isActive || self.yushangStarted { self.yushangStop() } else { self.yushangStart() }
+            if !fromUser, let at = self.yushangUserStoppedAt,
+               Date().timeIntervalSince(at) < 60 {
+                YushangDiag.shared.log("H5 自动拉起被忽略（用户刚关闭）")
+                return
+            }
+            self.yushangStart()
         }
     }
 
-    // MARK: 启动（VideoCall 路线）
+    func start() { requestStart(fromUser: true) }
+    func stop() { DispatchQueue.main.async { self.yushangStop(userInitiated: true) } }
+
+    func toggle() {
+        DispatchQueue.main.async {
+            if self.isActive || self.yushangStarted {
+                self.yushangStop(userInitiated: true)
+            } else {
+                self.yushangStart()
+            }
+        }
+    }
+
+    // MARK: 启动（VideoCall 路线，source = App 内浮窗卡片）
 
     private func yushangStart() {
         guard !yushangStarted else { return }
         yushangStarted = true
         yushangAttempt = 0
         yushangPipRequested = false
+        yushangUserStoppedAt = nil
 
         // VideoCall PiP 的音频前置：playback + mixWithOthers（不抢别的 App 音频）
         let session = AVAudioSession.sharedInstance()
@@ -564,37 +584,37 @@ final class FloatPiPController: NSObject, ObservableObject {
         YushangSilenceLoop.shared.start()
 
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            YushangDiag.shared.log("系统不支持 PiP，走 App 内回退面板")
+            YushangDiag.shared.log("系统不支持 PiP，走 App 内浮窗")
             yushangFallbackStart()
             return
         }
 
-        // 1) 源 view：必须在屏、bounds 非空（系统启动 PiP 的硬条件）
-        let source = UIView(frame: CGRect(origin: .zero, size: Self.yushangContentSize))
-        source.backgroundColor = .clear
-        source.isOpaque = false
-        source.isUserInteractionEnabled = false
-        source.layer.cornerRadius = 18
-        source.layer.cornerCurve = .continuous
-        source.clipsToBounds = true
-        guard let window = Self.yushangKeyWindow() else {
-            YushangDiag.shared.log("PiP 挂载失败：拿不到窗口")
+        // 1) 先把 App 内浮窗亮出来——它就是 source（有渲染内容的在屏视图）。
+        //    空/透明的 source view 会让 startPictureInPicture 静默失败（无任何回调）。
+        YushangFloatWindow.shared.show()
+        DispatchQueue.main.async { [weak self] in self?.yushangBuildPip() }
+    }
+
+    private func yushangBuildPip() {
+        guard let source = YushangFloatWindow.shared.yushangHostView,
+              !source.bounds.isEmpty, source.window != nil else {
+            YushangDiag.shared.log("PiP source 不可用（浮窗未建立），走 App 内浮窗")
             yushangFallbackStart()
             return
         }
-        window.addSubview(source)
         yushangSourceView = source
+        isActive = true          // App 内浮窗先算作活动形态
+        fallbackActive = true
+        yushangNotifyState()
 
-        // 2) 通话内容控制器：装活卡片视图
+        // 2) 通话内容控制器：装 PiP 窗口里的活卡片（独立实例，数据由 update() 同步刷）
         let content = AVPictureInPictureVideoCallViewController()
         content.preferredContentSize = Self.yushangContentSize
-        content.view.backgroundColor = .clear
-        content.view.isOpaque = false
+        content.view.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.14, alpha: 1)
         content.view.clipsToBounds = true
         let host = UIHostingController(rootView: FloatCanvas(data: currentData))
         host.view.frame = CGRect(origin: .zero, size: Self.yushangContentSize)
         host.view.backgroundColor = .clear
-        host.view.isOpaque = false
         content.addChild(host)
         content.view.addSubview(host.view)
         host.didMove(toParent: content)
@@ -609,6 +629,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         let pip = AVPictureInPictureController(contentSource: source2)
         pip.delegate = self
         pip.requiresLinearPlayback = true
+        pip.canStartPictureInPictureAutomaticallyFromInline = true
         yushangPip = pip
 
         yushangPossibleObs = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
@@ -633,11 +654,11 @@ final class FloatPiPController: NSObject, ObservableObject {
             yushangPipRequested = true
             pip.startPictureInPicture()
             YushangDiag.shared.log("PiP startPictureInPicture 已调用 attempt=\(yushangAttempt)")
+            yushangArmWatchdog()
             return
         }
         guard yushangAttempt < Self.yushangMaxAttempts else {
-            YushangDiag.shared.log("PiP 就绪轮询超时（sourceReady=\(sourceReady) possible=\(pip.isPictureInPicturePossible)），走 App 内回退面板")
-            yushangFallbackStart()
+            YushangDiag.shared.log("PiP 就绪轮询超时（sourceReady=\(sourceReady) possible=\(pip.isPictureInPicturePossible)），保持 App 内浮窗")
             return
         }
         yushangAttempt += 1
@@ -646,11 +667,25 @@ final class FloatPiPController: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    private func yushangStop() {
+    /// start 调用后 6 秒无 willStart 回调 = 系统静默失败：保住 App 内浮窗，不再等
+    private func yushangArmWatchdog() {
+        yushangWatchdog?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.yushangStarted, self.yushangPipRequested, !self.isActive else { return }
+            YushangDiag.shared.log("PiP 无回调（静默失败），保持 App 内浮窗")
+        }
+        yushangWatchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
+
+    private func yushangStop(userInitiated: Bool = false) {
+        if userInitiated { yushangUserStoppedAt = Date() }
         yushangStarted = false
         yushangPipRequested = false
         yushangStartWork?.cancel()
         yushangStartWork = nil
+        yushangWatchdog?.cancel()
+        yushangWatchdog = nil
         yushangPossibleObs?.invalidate()
         yushangPossibleObs = nil
         yushangPip?.stopPictureInPicture()
@@ -661,7 +696,6 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangHosting?.removeFromParent()
         yushangHosting = nil
         yushangContentController = nil
-        yushangSourceView?.removeFromSuperview()
         yushangSourceView = nil
         YushangSilenceLoop.shared.stop()
         YushangFloatWindow.shared.hide()
@@ -671,29 +705,19 @@ final class FloatPiPController: NSObject, ObservableObject {
     }
 
     private func yushangFallbackStart() {
-        isActive = true
-        fallbackActive = true
         YushangFloatWindow.shared.show()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isActive = true
+            self.fallbackActive = true
+            self.yushangNotifyState()
+        }
         YushangDiag.shared.log("App 内浮窗已显示（可拖动）")
-        yushangNotifyState()
-    }
-
-    private func yushangFallbackStop() {
-        fallbackActive = false
-        isActive = false
-        YushangFloatWindow.shared.hide()
-        yushangNotifyState()
     }
 
     private func yushangNotifyState() {
         NotificationCenter.default.post(name: .yushangPipChanged, object: nil)
         WebShell.shared.pushFloatState(open: isActive)
-    }
-
-    private static func yushangKeyWindow() -> UIWindow? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
-            ?? scenes.flatMap { $0.windows }.first
     }
 }
 
@@ -702,8 +726,10 @@ final class FloatPiPController: NSObject, ObservableObject {
 extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        YushangDiag.shared.log("PiP 即将出现")
         isActive = true
         fallbackActive = false
+        YushangFloatWindow.shared.yushangSetSuppressed(true)   // source 保留层级，只压暗
         yushangNotifyState()
     }
 
@@ -716,9 +742,12 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
-        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription)
+        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription + "，保持 App 内浮窗")
         yushangPipRequested = false
-        yushangFallbackStart()
+        YushangFloatWindow.shared.yushangSetSuppressed(false)
+        isActive = true
+        fallbackActive = true
+        yushangNotifyState()
     }
 
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
@@ -727,9 +756,15 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         YushangDiag.shared.log("PiP 已关闭")
-        if yushangStarted { yushangStop() }
-        isActive = false
-        fallbackActive = false
+        YushangFloatWindow.shared.yushangSetSuppressed(false)
+        if yushangStarted {
+            // 用户从 PiP 窗口点了关闭：回退到 App 内浮窗继续显示
+            isActive = true
+            fallbackActive = true
+        } else {
+            isActive = false
+            fallbackActive = false
+        }
         yushangNotifyState()
     }
 }
