@@ -54,9 +54,51 @@ struct FloatData: Decodable {
     var voice100: Bool?
     var rare: Bool?
     var rows: [Row] = []
+    /// 战斗对手（H5 payload 的 battle 块，非战斗时为 null 或缺 baseConfId）
+    var battle: Battle?
 
     enum FK: String, CodingKey {
-        case name, weightPct, voice100, rare, list, rows
+        case name, weightPct, voice100, rare, list, rows, battle
+    }
+
+    struct Battle: Decodable {
+        var baseConfId: Int?
+        var name: String?
+        var level: Int?
+        var height: Double?
+        var heightPct: Double?
+        var weight: Double?
+        var weightPct: Double?
+        var voice: Double?
+        var voiceText: String?
+
+        enum BK: String, CodingKey {
+            case baseConfId, name, level, height, heightPct, weight, weightPct, voice, voiceText
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: BK.self)
+            baseConfId = try? c.decodeIfPresent(Int.self, forKey: .baseConfId)
+            name = try? c.decodeIfPresent(String.self, forKey: .name)
+            level = try? c.decodeIfPresent(Int.self, forKey: .level)
+            height = Self.yushangNum(c, .height)
+            heightPct = Self.yushangNum(c, .heightPct)
+            weight = Self.yushangNum(c, .weight)
+            weightPct = Self.yushangNum(c, .weightPct)
+            voice = Self.yushangNum(c, .voice)
+            voiceText = try? c.decodeIfPresent(String.self, forKey: .voiceText)
+        }
+
+        static func yushangNum(_ c: KeyedDecodingContainer<BK>, _ k: BK) -> Double? {
+            if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
+            if let s = try? c.decodeIfPresent(String.self, forKey: k) {
+                return Double(s.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces))
+            }
+            return nil
+        }
+
+        /// H5 侧判据：有 baseConfId 才算战斗中
+        var yushangActive: Bool { baseConfId != nil }
     }
 
     init() {}
@@ -107,6 +149,9 @@ struct FloatCanvas: View {
                 )
             VStack(alignment: .leading, spacing: 8) {
                 yushangHeader
+                if let battle = data.battle, battle.yushangActive {
+                    yushangBattle(battle)
+                }
                 if data.rows.isEmpty {
                     yushangEmpty
                 } else {
@@ -116,9 +161,64 @@ struct FloatCanvas: View {
         }
     }
 
+    /// 战斗对手块：红标「战斗中」+ 名字 + Lv + 身高/体重/声纹
     @ViewBuilder
-    private var yushangHeader: some View {
-        HStack(spacing: 8) {
+    private func yushangBattle(_ b: FloatData.Battle) -> some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color(red: 0.9, green: 0.3, blue: 0.35))
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text("战斗中")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
+                    Text(b.name.map { "\($0)" } ?? (b.baseConfId.map { "#\($0)" } ?? "-"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(yushangText)
+                        .lineLimit(1)
+                    if let lv = b.level {
+                        Text("Lv.\(lv)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Color.white.opacity(0.6))
+                    }
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    if let h = b.height {
+                        Text(String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
+                            .font(.system(size: 12))
+                            .foregroundColor(Color.white.opacity(0.55))
+                    }
+                    if let w = b.weight {
+                        Text("体重 \(String(format: "%.2f", w))kg" + yushangPctSuffix(b.weightPct))
+                            .font(.system(size: 12))
+                            .foregroundColor(Color.white.opacity(0.55))
+                    }
+                    if let vt = b.voiceText {
+                        Text(vt)
+                            .font(.system(size: 12))
+                            .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+    }
+
+    private func yushangPctSuffix(_ pct: Double?) -> String {
+        guard let pct else { return "" }
+        return "（\(Int(pct))%）"
+    }
+
+    @ViewBuilder
+    private var yushangHeader: some View {        HStack(spacing: 8) {
             Circle()
                 .fill(yushangAccent)
                 .frame(width: 10, height: 10)
