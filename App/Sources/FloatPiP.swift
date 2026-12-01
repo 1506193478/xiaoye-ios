@@ -236,6 +236,7 @@ final class FloatPiPController: NSObject, ObservableObject {
 
         guard AVPictureInPictureController.isPictureInPictureSupported(),
               let layerHost = yushangLayerHost else {
+            YushangDiag.shared.log("PiP 不支持或层未就绪，走 App 内回退面板")
             yushangFallbackStart()
             return
         }
@@ -257,8 +258,10 @@ final class FloatPiPController: NSObject, ObservableObject {
 
         yushangRequireTimer()
         controller.startPictureInPicture()
+        YushangDiag.shared.log("PiP startPictureInPicture 已调用，possible=\(controller.isPictureInPicturePossible)")
 
         if !controller.isPictureInPicturePossible {
+            YushangDiag.shared.log("PiP 不可用，改用 App 内回退面板")
             yushangFallbackStart()
             return
         }
@@ -289,17 +292,21 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     private func yushangEnsureRenderWindow() {
         if yushangRenderWindow == nil {
-            // 窗口置于屏幕外：不干扰交互，但可参与离屏绘制
-            let screenH = UIScreen.main.bounds.height
-            let w = UIWindow(frame: CGRect(x: 0, y: screenH + 60, width: 640, height: 360))
+            // ⚠️ 必须「在屏幕上」才能 drawHierarchy 出内容（放到屏幕外会画成空白）。
+            // 做法：整屏尺寸 + 低于主窗口的 windowLevel，被主界面完全遮挡，用户看不见，
+            // 也不接收触摸（isUserInteractionEnabled = false）。
+            let w = UIWindow(frame: UIScreen.main.bounds)
+            w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue - 1)
+            w.isUserInteractionEnabled = false
             w.backgroundColor = .clear
             let host = UIHostingController(rootView: FloatCanvas(data: currentData))
-            host.view.frame = w.bounds
+            host.view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
             host.view.backgroundColor = .clear
             w.rootViewController = host
             w.isHidden = false
             yushangRenderWindow = w
             yushangHosting = host
+            YushangDiag.shared.log("PiP 离屏渲染窗口已建立（隐藏层）")
         }
         if yushangLayerHost == nil, let window = yushangRenderWindow {
             let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))

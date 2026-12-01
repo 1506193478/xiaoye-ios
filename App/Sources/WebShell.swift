@@ -37,6 +37,7 @@ final class WebShell: NSObject, ObservableObject {
         config.userContentController.add(self, name: "log")
 
         let w = WKWebView(frame: .zero, configuration: config)
+        w.navigationDelegate = self
         // Safari 远程调试默认开启（isInspectable 需 iOS 16.4+）
         if #available(iOS 16.4, *) {
             w.isInspectable = true
@@ -50,9 +51,11 @@ final class WebShell: NSObject, ObservableObject {
         // H5 构建被复制进 bundle 的 h5 目录（XcodeGen resources 保留目录结构）
         if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "h5") {
             let dir = index.deletingLastPathComponent()
+            YushangDiag.shared.log("加载 h5: " + index.path)
             w.loadFileURL(index, allowingReadAccessTo: dir)
         } else {
             lastError = "未找到内嵌 H5 构建（App/Resources/h5/index.html）"
+            YushangDiag.shared.log(lastError ?? "")
         }
     }
 
@@ -89,6 +92,27 @@ final class WebShell: NSObject, ObservableObject {
     func pushFloatWinChanged(jsonString: String) {
         yushangWebView?.evaluateJavaScript("window.__ysEvent && window.__ysEvent('floatwin-changed', \(jsonString))",
                                            completionHandler: nil)
+    }
+}
+
+extension WebShell: WKNavigationDelegate {
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        YushangDiag.shared.log("h5 加载完成: " + (webView.url?.lastPathComponent ?? "-"))
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        lastError = "h5 加载失败: " + error.localizedDescription
+        YushangDiag.shared.log(lastError ?? "")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        lastError = "h5 初载失败: \((error as NSError).domain) #\((error as NSError).code)"
+        YushangDiag.shared.log(lastError ?? "")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        YushangDiag.shared.log("h5 渲染进程被系统终止（内存压力）")
     }
 }
 

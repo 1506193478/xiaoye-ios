@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import NetworkExtension
 
 // MARK: - 状态模型
@@ -18,7 +19,9 @@ final class YushangStatusModel: ObservableObject {
     init() {
         yushangObservers.append(NotificationCenter.default.addObserver(
             forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
-                self?.vpnStatus = NEVPNManager.shared().connection.status
+                let s = NEVPNManager.shared().connection.status
+                self?.vpnStatus = s
+                YushangDiag.shared.log("VPN 状态变化: \(s.rawValue) " + YushangStatusModel.yushangName(s))
             })
         yushangObservers.append(NotificationCenter.default.addObserver(
             forName: .yushangTunnelChanged, object: nil, queue: .main) { [weak self] _ in
@@ -39,17 +42,30 @@ final class YushangStatusModel: ObservableObject {
             })
     }
 
-    var vpnStatusText: String {
-        switch vpnStatus {
+    static func yushangName(_ s: NEVPNStatus) -> String {
+        switch s {
         case .connected: return "已连接"
         case .connecting: return "连接中"
         case .disconnecting: return "断开中"
         case .reasserting: return "重新协商"
+        case .invalid: return "无效"
         default: return "未启用"
         }
     }
 
+    var vpnStatusText: String { YushangStatusModel.yushangName(vpnStatus) }
+
     var vpnConnected: Bool { vpnStatus == .connected }
+
+    func yushangSetError(_ text: String?) {
+        lastErrorText = text
+        if let text { YushangDiag.shared.log("错误: " + text) }
+    }
+
+    func yushangSetError(_ error: Error, prefix: String) {
+        let ns = error as NSError
+        yushangSetError("\(prefix): \(ns.domain) #\(ns.code) \(ns.localizedDescription)")
+    }
 }
 
 // MARK: - 主界面
@@ -57,13 +73,15 @@ final class YushangStatusModel: ObservableObject {
 struct RootView: View {
 
     @StateObject private var status = YushangStatusModel()
+    @StateObject private var diag = YushangDiag.shared
     @State private var yushangShowConsole = false
     @State private var yushangBusy = false
+    @State private var yushangTaps = 0
 
     // 深蓝紫玻璃风
-    private let yushangBgTop = Color(red: 0.05, green: 0.06, blue: 0.13)       // #0d0f22
+    private let yushangBgTop = Color(red: 0.05, green: 0.06, blue: 0.13)
     private let yushangBgBottom = Color(red: 0.09, green: 0.07, blue: 0.19)
-    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)          // #e7ecff
+    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
     private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
     private let yushangAccent2 = Color(red: 0.6, green: 0.4, blue: 0.95)
 
@@ -72,18 +90,28 @@ struct RootView: View {
             LinearGradient(colors: [yushangBgTop, yushangBgBottom],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
-            VStack(spacing: 14) {
-                Text("小野")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundColor(yushangText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
 
-                yushangStatusCard()
-                yushangActions()
-                Spacer()
+            ScrollView {
+                VStack(spacing: 12) {
+                    Text("小野")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundColor(yushangText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+
+                    yushangStatusCard()
+                    yushangActions()
+                    yushangTapRow()
+                    if let err = status.lastErrorText {
+                        yushangErrorBox(err)
+                    }
+                    yushangLogPanel()
+                }
+                .padding(.bottom, 30)
             }
+            .scrollDismissesKeyboard(.immediately)
+
             // PiP 不可用时的 App 内悬浮面板
             if status.pipFallback && status.pipActive {
                 VStack {
@@ -97,9 +125,11 @@ struct RootView: View {
             }
         }
         .onAppear {
+            diag.log("RootView 出现")
             TunnelBridge.shared.start()
             NotifyCenter.shared.requestAuthorization()
             status.vpnStatus = NEVPNManager.shared().connection.status
+            diag.log("初始 VPN 状态=" + status.vpnStatusText)
         }
         .fullScreenCover(isPresented: $yushangShowConsole) {
             YushangConsoleView()
@@ -156,6 +186,7 @@ struct RootView: View {
     private func yushangActions() -> some View {
         VStack(spacing: 10) {
             Button {
+                diag.log("点击: 启用 VPN")
                 yushangEnableVPN()
             } label: {
                 HStack {
@@ -178,6 +209,7 @@ struct RootView: View {
             .opacity(status.vpnConnected ? 0.75 : 1)
 
             Button {
+                diag.log("点击: 打开控制台")
                 yushangShowConsole = true
             } label: {
                 Text("打开控制台")
@@ -194,6 +226,7 @@ struct RootView: View {
             }
 
             Button {
+                diag.log("点击: 悬浮窗 toggle（当前 isActive=\(FloatPiPController.shared.isActive)）")
                 FloatPiPController.shared.toggle()
             } label: {
                 Text(status.pipActive ? "关悬浮窗" : "开悬浮窗")
@@ -212,40 +245,147 @@ struct RootView: View {
         .padding(.horizontal, 20)
     }
 
+    /// 触摸自检：数字变化说明 UI 线程与触摸链路正常
+    @ViewBuilder
+    private func yushangTapRow() -> some View {
+        Button {
+            yushangTaps += 1
+            diag.log("触摸自检 \(yushangTaps)")
+        } label: {
+            HStack {
+                Text("触摸自检")
+                    .font(.system(size: 14))
+                    .foregroundColor(yushangText.opacity(0.7))
+                Spacer()
+                Text("\(yushangTaps) 次")
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                    .foregroundColor(yushangAccent)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            )
+        }
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private func yushangErrorBox(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("错误")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(Color(red: 1, green: 0.45, blue: 0.45))
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundColor(Color(red: 1, green: 0.75, blue: 0.75))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(red: 0.4, green: 0.1, blue: 0.12).opacity(0.5))
+                .overlay(RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color(red: 1, green: 0.4, blue: 0.4).opacity(0.4), lineWidth: 1))
+        )
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private func yushangLogPanel() -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("诊断日志")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(yushangText.opacity(0.6))
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = diag.allText
+                    diag.log("日志已复制到剪贴板")
+                } label: {
+                    Text("复制")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(yushangAccent)
+                }
+                Button {
+                    diag.clear()
+                } label: {
+                    Text("清空")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(yushangText.opacity(0.5))
+                        .padding(.leading, 10)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(diag.lines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(yushangText.opacity(0.72))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(8)
+            }
+            .frame(height: 150)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.black.opacity(0.35))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+            )
+        }
+        .padding(.horizontal, 20)
+    }
+
     // MARK: VPN 启用
 
     private func yushangEnableVPN() {
         yushangBusy = true
+        status.yushangSetError(nil)
         let manager = NEVPNManager.shared()
+        YushangDiag.shared.log("VPN loadFromPreferences…")
         manager.loadFromPreferences { error in
             DispatchQueue.main.async {
                 if let error {
-                    status.lastErrorText = error.localizedDescription
+                    status.yushangSetError(error, prefix: "loadFromPreferences 失败")
                     yushangBusy = false
                     return
                 }
+                YushangDiag.shared.log("loadFromPreferences OK，开始写配置")
                 let proto = NETunnelProviderProtocol()
                 proto.providerBundleIdentifier = "com.yushang.xiaoye.tunnel"
                 proto.serverAddress = "小野隧道"
                 proto.providerConfiguration = ["port": 8195]
                 manager.protocolConfiguration = proto
                 manager.isEnabled = true
+                manager.localizedDescription = "小野"
 
                 manager.saveToPreferences { saveError in
                     DispatchQueue.main.async {
                         if let saveError {
-                            status.lastErrorText = saveError.localizedDescription
+                            status.yushangSetError(saveError, prefix: "saveToPreferences 失败")
                             yushangBusy = false
                             return
                         }
+                        YushangDiag.shared.log("saveToPreferences OK，重新加载后启动")
                         manager.loadFromPreferences { reloadError in
                             DispatchQueue.main.async {
                                 if let reloadError {
-                                    status.lastErrorText = reloadError.localizedDescription
-                                } else {
-                                    // startVPNTunnel 会抛（配置无效/未授权），这里吞掉并记状态
-                                    do { try manager.connection.startVPNTunnel() }
-                                    catch { status.lastErrorText = error.localizedDescription }
+                                    status.yushangSetError(reloadError, prefix: "重载配置失败")
+                                    yushangBusy = false
+                                    return
+                                }
+                                YushangDiag.shared.log("isEnabled=\(manager.isEnabled) status=\(manager.connection.status.rawValue)")
+                                do {
+                                    try manager.connection.startVPNTunnel()
+                                    YushangDiag.shared.log("startVPNTunnel 已调用")
+                                } catch {
+                                    status.yushangSetError(error, prefix: "startVPNTunnel 抛出")
                                 }
                                 yushangBusy = false
                             }
@@ -261,23 +401,48 @@ struct RootView: View {
 
 struct YushangConsoleView: View {
     @Environment(\.dismiss) private var yushangDismiss
+    @StateObject private var shell = WebShell.shared
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .top) {
             YushangWebViewContainer()
                 .ignoresSafeArea()
-            Button {
-                yushangDismiss()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundColor(.white.opacity(0.7))
-                    .shadow(radius: 4)
+
+            HStack {
+                Text("控制台")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button {
+                    YushangDiag.shared.log("关闭控制台")
+                    yushangDismiss()
+                } label: {
+                    Text("关闭")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.45)))
+                }
             }
-            .padding(.trailing, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+
+            if let err = shell.lastError {
+                VStack {
+                    Spacer()
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundColor(.white)
+                        .padding(10)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.red.opacity(0.65))
+                        .padding(.bottom, 40)
+                }
+            }
         }
         .onAppear {
+            YushangDiag.shared.log("控制台出现，开始加载 h5")
             WebShell.shared.loadHome()
         }
     }
