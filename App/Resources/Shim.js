@@ -14,6 +14,24 @@
     window.webkit.messageHandlers &&
     typeof window.webkit.messageHandlers.ysNative !== 'undefined';
 
+  // ---------- 脚本错误上报（捕获期，能抓到资源加载失败） ----------
+  function yushangPostLog(msg) {
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.log) {
+        window.webkit.messageHandlers.log.postMessage(msg);
+      }
+    } catch (e) { /* 静默 */ }
+  }
+  window.addEventListener('error', function (e) {
+    var msg = (e && e.message) ? e.message : '';
+    var src = (e && e.target && e.target.src) ? e.target.src : '';
+    yushangPostLog('error: [yh5err] ' + (msg || ('resource fail ' + src)));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    yushangPostLog('error: [yh5rej] ' + (r && r.message ? r.message : String(r)));
+  }, true);
+
   // ---------- invoke 异步桥 ----------
   var yushangNextId = 1;
   var yushangPending = {};   // id -> resolve

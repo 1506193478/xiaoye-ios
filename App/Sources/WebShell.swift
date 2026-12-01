@@ -56,11 +56,14 @@ final class WebShell: NSObject, ObservableObject {
         if w.frame.width < 1 || w.frame.height < 1 {
             w.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)
         }
-        // H5 构建被复制进 bundle 的 h5 目录（XcodeGen resources 保留目录结构）
+        // H5 构建被复制进 bundle 的 h5 目录
         if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "h5") {
             let dir = index.deletingLastPathComponent()
-            YushangDiag.shared.log("加载 h5: " + index.path)
-            w.loadFileURL(index, allowingReadAccessTo: dir)
+            // 必须走本地 HTTP：file:// 下 ES module 与 localStorage 都会被 WKWebView 拒绝
+            YushangLocalHTTPServer.shared.start(root: dir)
+            guard let url = URL(string: "http://127.0.0.1:\(YushangLocalHTTPServer.yushangPort)/index.html") else { return }
+            YushangDiag.shared.log("加载 h5(http): " + url.absoluteString)
+            w.load(URLRequest(url: url))
         } else {
             lastError = "未找到内嵌 H5 构建（App/Resources/h5/index.html）"
             YushangDiag.shared.log(lastError ?? "")
@@ -175,8 +178,8 @@ extension WebShell: WKScriptMessageHandler {
         switch message.name {
         case "log":
             let text = "\(message.body)"
-            if text.contains("[autoStart]") {
-                YushangDiag.shared.log("h5: " + text)
+            if text.contains("[autoStart]") || text.hasPrefix("error:") || text.contains("[yh5") {
+                YushangDiag.shared.log("h5: " + text.prefix(300))
             } else {
                 NSLog("yushang[h5] %@", text)
             }
