@@ -400,7 +400,8 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate, AVPictureInP
     }
 
     /// 时间轴：静态卡片给一个无限时长区间，系统才不会判定「已播完」
-    func pictureInPictureControllerTimeRange(forPlayback pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+    /// 注意方法名以 SDK 实际导入为准：pictureInPictureControllerTimeRangeForPlayback(_:)
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
         CMTimeRange(start: .zero, duration: .positiveInfinity)
     }
 
