@@ -20,22 +20,38 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_rare") }
     }
 
-    /// 最多显示条目数
-    static var yushangMaxRows: Int {
-        get { UserDefaults.standard.object(forKey: "yushang_float_maxrows") as? Int ?? 6 }
-        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_maxrows") }
+    /// 雷达图开关（悬浮窗右侧小雷达，无世界坐标时自动不显示）
+    static var yushangShowRadar: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_float_radar") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_radar") }
     }
 
-    /// 悬浮窗高度（PiP 与 App 内浮窗共用；宽度按 16:9 推算；90~400pt，捏合可自由调）
+    /// 最多显示条目数（1~9）
+    static var yushangMaxRows: Int {
+        get { UserDefaults.standard.object(forKey: "yushang_float_maxrows") as? Int ?? 6 }
+        set { UserDefaults.standard.set(max(1, min(9, newValue)), forKey: "yushang_float_maxrows") }
+    }
+
+    /// 悬浮窗高度（PiP 与 App 内浮窗共用；90~400pt，捏合可自由调）
     static var yushangPipHeight: Int {
         get { UserDefaults.standard.object(forKey: "yushang_pip_height") as? Int ?? 180 }
         set { UserDefaults.standard.set(max(90, min(400, newValue)), forKey: "yushang_pip_height") }
     }
 
-    /// 浮窗内容尺寸（高 → 16:9）
+    /// 悬浮窗宽度（与高度独立，任意比例；未设置时按高度 16:9 迁移默认值）
+    static var yushangPipWidth: Int {
+        get {
+            if let w = UserDefaults.standard.object(forKey: "yushang_pip_width") as? Int {
+                return max(100, min(500, w))
+            }
+            return max(100, min(500, yushangPipHeight * 16 / 9))
+        }
+        set { UserDefaults.standard.set(max(100, min(500, newValue)), forKey: "yushang_pip_width") }
+    }
+
+    /// 浮窗内容尺寸（宽高独立存储）
     static var yushangCardSize: CGSize {
-        let h = CGFloat(yushangPipHeight)
-        return CGSize(width: round(h * 16 / 9), height: h)
+        CGSize(width: CGFloat(yushangPipWidth), height: CGFloat(yushangPipHeight))
     }
 
     /// 按设置变换数据（渲染前调用）。
@@ -64,6 +80,8 @@ struct YushangFloatSettingsView: View {
     @State private var yushangVoice = YushangFloatSettings.yushangShowVoice
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
+    @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
+    @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
     @State private var yushangHeight = YushangFloatSettings.yushangPipHeight
 
     private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
@@ -100,18 +118,39 @@ struct YushangFloatSettingsView: View {
                 yushangToggleRow("显示体重百分比", binding: $yushangWeight)
                 yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
+                yushangToggleRow("显示雷达图", binding: $yushangRadar)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("最多显示条目")
                         .font(.system(size: 15))
                         .foregroundColor(yushangText)
-                    Picker("", selection: $yushangMaxRows) {
-                        Text("3 条").tag(3)
-                        Text("6 条").tag(6)
-                        Text("9 条").tag(9)
-                        Text("12 条").tag(12)
+                    // 叠卡选择器：1~9 每个数字一张卡，点选高亮
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                        ForEach(1...9, id: \.self) { n in
+                            Button {
+                                yushangMaxRows = n
+                            } label: {
+                                Text("\(n)")
+                                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                    .foregroundColor(n == yushangMaxRows ? .white : yushangText.opacity(0.7))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 38)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(n == yushangMaxRows
+                                                  ? AnyShapeStyle(LinearGradient(colors: [yushangAccent, Color(red: 0.6, green: 0.4, blue: 0.95)],
+                                                                                 startPoint: .top, endPoint: .bottom))
+                                                  : AnyShapeStyle(Color.white.opacity(0.06)))
+                                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(n == yushangMaxRows
+                                                              ? Color.white.opacity(0.4)
+                                                              : Color.white.opacity(0.12),
+                                                              lineWidth: 1))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .pickerStyle(.segmented)
                 }
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 14)
@@ -120,6 +159,19 @@ struct YushangFloatSettingsView: View {
                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
 
                 VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("悬浮窗宽度")
+                            .font(.system(size: 15))
+                            .foregroundColor(yushangText)
+                        Spacer()
+                        Text("\(yushangWidth) pt")
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundColor(yushangAccent)
+                    }
+                    Slider(value: Binding(
+                        get: { Double(yushangWidth) },
+                        set: { yushangWidth = Int($0.rounded()) }
+                    ), in: 100...500, step: 10)
                     HStack {
                         Text("悬浮窗高度")
                             .font(.system(size: 15))
@@ -133,7 +185,7 @@ struct YushangFloatSettingsView: View {
                         get: { Double(yushangHeight) },
                         set: { yushangHeight = Int($0.rounded()) }
                     ), in: 90...400, step: 10)
-                    Text("宽度按 16:9 自动匹配；App 内浮窗可双指捏合直接缩放，改动即时生效并记忆。小窗自动切换单行紧凑模式。")
+                    Text("宽高可独立调节，任意比例；App 内浮窗可双指捏合整体缩放，改动即时生效并记忆。小窗自动切换单行紧凑模式。")
                         .font(.system(size: 12))
                         .foregroundColor(yushangText.opacity(0.55))
                 }
@@ -159,12 +211,20 @@ struct YushangFloatSettingsView: View {
             YushangFloatSettings.yushangShowRareBadge = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
+        .onChange(of: yushangRadar) { v in
+            YushangFloatSettings.yushangShowRadar = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
         .onChange(of: yushangMaxRows) { v in
             YushangFloatSettings.yushangMaxRows = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
         .onChange(of: yushangHeight) { v in
             YushangFloatSettings.yushangPipHeight = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangWidth) { v in
+            YushangFloatSettings.yushangPipWidth = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
     }

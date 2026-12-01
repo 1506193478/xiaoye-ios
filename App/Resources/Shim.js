@@ -360,6 +360,43 @@
     }, 1000);
   }
 
+  // ---------- iOS 无用 UI 隐藏（PC 工具箱残留：开始之前卡、版本对比卡） ----------
+  // H5 是 Vue SPA，元素异步挂载，用 MutationObserver 持续扫描按文本隐藏
+  (function () {
+    function yushangHideJunk() {
+      try {
+        // 「开始之前」卡（npcap 安装提示，iOS 用不到）
+        document.querySelectorAll('.card').forEach(function (el) {
+          var t = el.querySelector('.card-title');
+          if (t && t.textContent && t.textContent.indexOf('开始之前') >= 0 &&
+              el.style.display !== 'none') {
+            el.style.display = 'none';
+          }
+        });
+        // 版本对比卡（夸克网盘「查看最新版本」，iOS 无法用 PC 网盘更新）
+        document.querySelectorAll('.eco-row').forEach(function (el) {
+          if (el.textContent && el.textContent.indexOf('查看最新版本') >= 0 &&
+              el.style.display !== 'none') {
+            el.style.display = 'none';
+          }
+        });
+      } catch (e) { /* 静默 */ }
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      var mo = new MutationObserver(function () { yushangHideJunk(); });
+      function arm() {
+        if (document.body) {
+          yushangHideJunk();
+          mo.observe(document.body, { childList: true, subtree: true });
+        } else {
+          setTimeout(arm, 200);
+        }
+      }
+      arm();
+    }
+    setInterval(yushangHideJunk, 1500);
+  })();
+
   // ---------- 调试日志桥 ----------
   if (typeof window.webkit !== 'undefined' &&
       window.webkit.messageHandlers &&

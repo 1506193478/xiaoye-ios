@@ -25,11 +25,13 @@ struct FloatData: Decodable {
         var distanceM: Double?
         var bearingArrow: String?
         var bearingLabel: String?
+        var world: YushangWorldPos?
 
         enum RK: String, CodingKey {
             case key, name, cfgId, level, weightPct, heightPct, voice, voice100, voice100Sign
             case voice100Label, stale, rare, kindLabels, distanceM
             case bearing
+            case world
         }
 
         struct Bearing: Decodable {
@@ -57,6 +59,7 @@ struct FloatData: Decodable {
                 bearingArrow = b.arrow
                 bearingLabel = b.label
             }
+            world = try? c.decodeIfPresent(YushangWorldPos.self, forKey: .world)
         }
 
         /// H5 判据同源：weightPct>=98 大块头，<=2 小不点
@@ -103,6 +106,10 @@ struct FloatData: Decodable {
     var rows: [Row] = []
     /// 战斗对手（H5 payload 的 battle 块，非战斗时为 null 或缺 baseConfId）
     var battle: Battle?
+    /// 场景资源 ID（H5 世界地图底图判据用；雷达不需要）
+    var sceneRes: Int?
+    /// 自己的世界坐标（雷达中心）
+    var selfWorld: YushangWorldPos?
 
     /// 稀有目标计数（H5 同源判定：rare 标记 / ±100dB / 大块头 / 小不点）
     var yushangRareCount: Int {
@@ -122,6 +129,7 @@ struct FloatData: Decodable {
 
     enum FK: String, CodingKey {
         case name, weightPct, voice100, rare, list, rows, battle
+        case sceneRes, selfWorld
     }
 
     struct Battle: Decodable {
@@ -198,7 +206,40 @@ struct FloatData: Decodable {
             rows = []
         }
         battle = try? c.decodeIfPresent(Battle.self, forKey: .battle)
+        if let n = try? c.decodeIfPresent(Int.self, forKey: .sceneRes) {
+            sceneRes = n
+        } else if let s = try? c.decodeIfPresent(String.self, forKey: .sceneRes) {
+            sceneRes = Int(s)
+        }
+        selfWorld = try? c.decodeIfPresent(YushangWorldPos.self, forKey: .selfWorld)
     }
+}
+
+// MARK: - 世界坐标（H5 payload：selfWorld 与 rows[].world，单位未公开，雷达自适应缩放）
+
+struct YushangWorldPos: Decodable {
+    var x: Double?
+    var y: Double?
+
+    enum WK: String, CodingKey { case x, y }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: WK.self)
+        x = Self.yushangNum(c, .x)
+        y = Self.yushangNum(c, .y)
+    }
+
+    static func yushangNum(_ c: KeyedDecodingContainer<WK>, _ k: WK) -> Double? {
+        if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
+        if let s = try? c.decodeIfPresent(String.self, forKey: k) {
+            return Double(s.trimmingCharacters(in: .whitespaces))
+        }
+        return nil
+    }
+
+    var yushangValid: Bool { x != nil && y != nil }
 }
 
 // MARK: - 悬浮窗卡片视图（PiP 内容 = 活 UIView，App 内回退面板也用它）
@@ -245,6 +286,16 @@ struct FloatCanvas: View {
             }
             if data.rows.isEmpty {
                 yushangEmpty
+            } else if YushangFloatSettings.yushangShowRadar, yushangHasWorldCoords {
+                // 雷达模式：左侧列表 + 右侧小雷达（世界坐标自适应缩放）
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        yushangRows
+                    }
+                    yushangRadarCircle
+                        .padding(.trailing, 10)
+                        .padding(.top, 2)
+                }
             } else {
                 yushangRows
             }
@@ -532,6 +583,78 @@ struct FloatCanvas: View {
             yushangRow(row)
         }
         Spacer(minLength: 12)
+    }
+
+    // MARK: 雷达图（原生 Canvas，selfWorld 居中，world 坐标自适应缩放）
+
+    /// 有没有可用的世界坐标（selfWorld 有效 + 至少一行带 world）
+    private var yushangHasWorldCoords: Bool {
+        guard let selfPos = data.selfWorld, selfPos.yushangValid else { return false }
+        return data.rows.contains { $0.world?.yushangValid == true }
+    }
+
+    @ViewBuilder
+    private var yushangRadarCircle: some View {
+        Canvas { ctx, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) / 2 - 3
+
+            // 外圈 + 内圈 + 十字
+            for r in [radius, radius * 0.55] {
+                var ring = Path()
+                ring.addEllipse(in: CGRect(x: center.x - r, y: center.y - r,
+                                           width: r * 2, height: r * 2))
+                ctx.stroke(ring, with: .color(Color.white.opacity(0.14)), lineWidth: 1)
+            }
+            var cross = Path()
+            cross.move(to: CGPoint(x: center.x - radius, y: center.y))
+            cross.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+            cross.move(to: CGPoint(x: center.x, y: center.y - radius))
+            cross.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+            ctx.stroke(cross, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+
+            // 自己：中心点
+            var me = Path()
+            me.addEllipse(in: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
+            ctx.fill(me, with: .color(.white))
+
+            // 精灵点：偏移归一化到外圈（自适应，无需知道 world 单位）
+            guard let selfPos = data.selfWorld, selfPos.yushangValid else { return }
+            let valid = data.rows.filter { $0.world?.yushangValid == true }
+            let maxDist = max(valid.reduce(0.0) { m, row in
+                max(m, Self.yushangWorldDist(selfPos, row.world))
+            }, 1)
+            for row in valid {
+                let d = Self.yushangWorldDist(selfPos, row.world)
+                let f = min(d / maxDist, 1) * radius
+                let dx = (row.world?.x ?? 0) - (selfPos.x ?? 0)
+                let dy = (row.world?.y ?? 0) - (selfPos.y ?? 0)
+                let len = max(sqrt(dx * dx + dy * dy), 0.001)
+                let px = center.x + dx / len * f
+                let py = center.y + dy / len * f
+                let r: CGFloat = row.yushangIsRare ? 4 : 3
+                var dot = Path()
+                dot.addEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
+                ctx.fill(dot, with: .color(Self.yushangDotColor(row)))
+            }
+        }
+        .frame(width: 66, height: 66)
+        .background(Circle().fill(Color.white.opacity(0.05)))
+        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+    }
+
+    private static func yushangWorldDist(_ a: YushangWorldPos?, _ b: YushangWorldPos?) -> Double {
+        guard let a, a.yushangValid, let b, b.yushangValid else { return 0 }
+        let dx = (b.x! - a.x!), dy = (b.y! - a.y!)
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    private func yushangDotColor(_ row: FloatData.Row) -> Color {
+        if row.rare == true { return Color(red: 0.9, green: 0.3, blue: 0.35) }
+        if row.yushangIsGiant { return Color(red: 0.95, green: 0.5, blue: 0.5) }
+        if row.yushangIsTiny { return Color(red: 0.55, green: 0.75, blue: 1.0) }
+        if row.stale == true { return Color.white.opacity(0.3) }
+        return Color(red: 0.45, green: 0.5, blue: 1.0)
     }
 
     @ViewBuilder

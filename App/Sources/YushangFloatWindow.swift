@@ -86,6 +86,7 @@ final class YushangFloatWindow {
             win.frame = f
             self.yushangHost?.view.frame = CGRect(origin: .zero, size: size)
             UserDefaults.standard.set(Int(size.height), forKey: "yushang_pip_height")
+            UserDefaults.standard.set(Int(size.width), forKey: "yushang_pip_width")
         }
     }
 
@@ -142,8 +143,8 @@ final class YushangFloatWindow {
 
     private var yushangPanOrigin: CGPoint = .zero
 
-    /// 双指捏合缩放：began 记基准尺寸，changed 实时缩放（90~400pt，16:9，中心缩放），
-    /// ended 存高度并通知控制器重刷（紧凑模式切换 + PiP 尺寸同步）
+    /// 双指捏合缩放：began 记基准尺寸，changed 按捏合比例等比缩放（保持当前宽高比），
+    /// ended 存宽高并通知控制器重刷（紧凑模式切换 + PiP 尺寸同步，系统画中画窗口跟随 preferredContentSize）
     private var yushangPinchBase: CGSize = .zero
 
     @objc private func yushangPinch(_ g: UIPinchGestureRecognizer) {
@@ -152,11 +153,10 @@ final class YushangFloatWindow {
         case .began:
             yushangPinchBase = win.frame.size
         case .changed:
-            let baseH = yushangPinchBase.height
-            guard baseH > 0 else { return }
-            var h = baseH * g.scale
-            h = max(90, min(400, h))
-            let size = CGSize(width: round(h * 16 / 9), height: round(h))
+            guard yushangPinchBase.width > 0, yushangPinchBase.height > 0 else { return }
+            let w = max(100, min(500, yushangPinchBase.width * g.scale))
+            let h = max(90, min(400, yushangPinchBase.height * g.scale))
+            let size = CGSize(width: round(w), height: round(h))
             var f = win.frame
             // 以窗口中心为锚缩放
             let cx = f.midX, cy = f.midY
@@ -166,10 +166,12 @@ final class YushangFloatWindow {
             win.frame = f
             yushangHost?.view.frame = CGRect(origin: .zero, size: size)
         case .ended, .cancelled:
+            let w = Int(win.frame.width.rounded())
             let h = Int(win.frame.height.rounded())
             UserDefaults.standard.set(h, forKey: "yushang_pip_height")
+            UserDefaults.standard.set(w, forKey: "yushang_pip_width")
             FloatPiPController.shared.yushangSettingsChanged()
-            YushangDiag.shared.log("浮窗捏合缩放 → \(Int(win.frame.width))x\(h)")
+            YushangDiag.shared.log("浮窗捏合缩放 → \(w)x\(h)")
         default:
             break
         }
