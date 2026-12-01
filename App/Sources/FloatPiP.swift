@@ -195,8 +195,6 @@ final class FloatPiPController: NSObject, ObservableObject {
     @Published var fallbackActive = false
     private(set) var currentData = FloatData()
 
-    private var yushangHosting: UIHostingController<FloatCanvas>?
-    private weak var yushangCanvasView: UIView?
     private var yushangLayerHost: YushangPipLayerView?
     private var yushangPipController: AVPictureInPictureController?
     private var yushangRenderTimer: Timer?
@@ -213,9 +211,6 @@ final class FloatPiPController: NSObject, ObservableObject {
               let data = try? JSONSerialization.data(withJSONObject: dict),
               let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
         currentData = parsed
-        DispatchQueue.main.async {
-            self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
-        }
     }
 
     // MARK: 开关
@@ -256,6 +251,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         }
         let displayLayer = layerHost.yushangDisplayLayer
         displayLayer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
+        displayLayer.videoGravity = .resizeAspect
         displayLayer.preventsDisplaySleepDuringVideoPlayback = false
         yushangSetupTimebase(displayLayer)
         NotificationCenter.default.addObserver(self,
@@ -297,11 +293,6 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangLayerHost?.yushangDisplayLayer.flushAndRemoveImage()
         yushangLayerHost?.removeFromSuperview()
         yushangLayerHost = nil
-        yushangHosting?.willMove(toParent: nil)
-        yushangHosting?.view.removeFromSuperview()
-        yushangHosting?.removeFromParent()
-        yushangHosting = nil
-        yushangCanvasView = nil
         isActive = false
         fallbackActive = false
         yushangNotifyState()
@@ -309,9 +300,8 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     // MARK: 源视图挂载
 
-    /// 把「画布源视图」和「显示层视图」挂到主窗口最底层（被 App 自身界面完全遮挡，用户不可见）。
-    /// 关键点：源视图必须在屏幕上的真实窗口层级里，drawHierarchy 才画得出内容；
-    /// 之前用独立 UIWindow 且没设 windowScene，等于没上屏，抓出来必然是空白。
+    /// 把显示层视图挂到主窗口（alpha=0.01，用户几乎不可见但对系统在屏）。
+    /// 卡片内容不再依赖视图快照，由 YushangCardRenderer 直接绘制。
     private func yushangEnsureAttached() {
         if yushangLayerHost != nil { return }
         guard let rootVC = Self.yushangActiveRootViewController(),
@@ -319,18 +309,6 @@ final class FloatPiPController: NSObject, ObservableObject {
             YushangDiag.shared.log("PiP 挂载失败：拿不到根视图")
             return
         }
-        let host = UIHostingController(rootView: FloatCanvas(data: currentData))
-        host.view.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
-        host.view.backgroundColor = .clear
-        // 放到最上层且 alpha=0.01：用户几乎看不见，但对系统是「在屏可见」。
-        // 若被不透明界面完全遮挡，CoreAnimation 会中断渲染器（Operation Interrupted），PiP 一直转圈。
-        host.view.alpha = 0.01
-        host.view.isUserInteractionEnabled = false
-        rootVC.addChild(host)
-        rootView.addSubview(host.view)
-        host.didMove(toParent: rootVC)
-        yushangHosting = host
-        yushangCanvasView = host.view
 
         let lv = YushangPipLayerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
         lv.backgroundColor = .clear
@@ -338,9 +316,6 @@ final class FloatPiPController: NSObject, ObservableObject {
         lv.isUserInteractionEnabled = false
         rootView.addSubview(lv)
         yushangLayerHost = lv
-
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
         YushangDiag.shared.log("PiP 源视图已挂载 onScreen=\(lv.window != nil)")
     }
 
@@ -398,7 +373,10 @@ final class FloatPiPController: NSObject, ObservableObject {
         // 系统打断（切后台/PiP 转场）后层会要求 flush，不 flush 就一直不恢复渲染
         if displayLayer.requiresFlushToResumeDecoding { displayLayer.flush() }
         guard displayLayer.isReadyForMoreMediaData else { return }
-        guard let hostView = yushangHosting?.view, hostView.bounds.width > 0 else { return }
+
+        // 直接绘制到 UIImage，再拷进像素缓冲：不依赖任何视图快照
+        let image = YushangCardRenderer.yushangImage(data: currentData)
+        guard let cgImage = image.cgImage else { return }
 
         var pixelBuffer: CVPixelBuffer?
         // ⚠️ AVSampleBufferDisplayLayer 只接受 IOSurface 背书的像素缓冲，缺这个键会入队后不渲染（一直转圈）
@@ -423,9 +401,9 @@ final class FloatPiPController: NSObject, ObservableObject {
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return }
 
-        UIGraphicsPushContext(ctx)
-        hostView.drawHierarchy(in: hostView.bounds, afterScreenUpdates: false)
-        UIGraphicsPopContext()
+        ctx.translateBy(x: 0, y: CGFloat(360))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: 640, height: 360))
 
         var format: CMVideoFormatDescription?
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil,
