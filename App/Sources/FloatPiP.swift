@@ -85,7 +85,7 @@ struct FloatData: Decodable {
     }
 }
 
-// MARK: - 悬浮窗画布（PiP 不可用时的 App 内回退面板）
+// MARK: - 悬浮窗卡片视图（PiP 内容 = 活 UIView，App 内回退面板也用它）
 
 struct FloatCanvas: View {
     var data: FloatData
@@ -110,6 +110,8 @@ struct FloatCanvas: View {
                     Text("小野 · 附近")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(Color(red: 0.9, green: 0.93, blue: 1.0))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Spacer()
                     if data.rare == true {
                         Text("稀有")
@@ -158,7 +160,7 @@ struct FloatCanvas: View {
                             if row.voice100 == true {
                                 Text(row.voice100Label ?? "±100dB")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
+                                    .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4, alpha: 1))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
                                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
@@ -173,11 +175,13 @@ struct FloatCanvas: View {
     }
 }
 
-// MARK: - PiP 控制器（AVPlayer 视频路径）
+// MARK: - PiP 控制器（VideoCall 内容源路线）
 
-/// 悬浮窗实现：把卡片画成图 → 编码成 3 秒循环视频 → AVPlayer 播放 → 系统画中画。
-/// 之前用 AVSampleBufferDisplayLayer 自定义播放源，入队成功（status=1/err=nil）但画中画
-/// 始终停在加载转圈，判定该路径在 iOS 16 不可用，故改走播放器 + 视频。
+/// 参照 GlobalRefresh-PiP 的默认路线：
+///   ContentSource(activeVideoCallSourceView: contentViewController:)
+///   + 自定义 UIView 挂进 AVPictureInPictureVideoCallViewController。
+/// PiP 窗口显示的是活视图（系统自动渲染），不再编码视频帧；
+/// 「通话」语义不会被系统因无媒体内容挂起，切后台/切 App 保持。
 final class FloatPiPController: NSObject, ObservableObject {
 
     static let shared = FloatPiPController()
@@ -186,52 +190,45 @@ final class FloatPiPController: NSObject, ObservableObject {
     @Published var fallbackActive = false
     private(set) var currentData = FloatData()
 
-    private var yushangPlayer: AVQueuePlayer?
-    private var yushangLooper: AVPlayerLooper?
-    private var yushangPlayerLayer: AVPlayerLayer?
-    private var yushangLayerHost: UIView?
+    /// PiP 内容尺寸（16:9 卡）；步骤 B 会接上高度设置
+    static let yushangContentSize = CGSize(width: 320, height: 180)
+
+    private var yushangSourceView: UIView?
+    private var yushangContentController: AVPictureInPictureVideoCallViewController?
+    private var yushangHosting: UIHostingController<FloatCanvas>?
     private var yushangPip: AVPictureInPictureController?
     private var yushangPossibleObs: NSKeyValueObservation?
-    private var yushangPipRequested = false
-    private var yushangVideoURL: URL?
+    private var yushangStartWork: DispatchWorkItem?
     private var yushangStarted = false
-    private var yushangRendering = false
-    private var yushangPendingRefresh = false
-    private var yushangLastSignature = ""
-    private var yushangLastRenderAt = Date.distantPast
-    private var yushangVideoSeq = 0
+    private var yushangPipRequested = false
+    private var yushangAttempt = 0
 
-    // MARK: 数据入口
+    private static let yushangMaxAttempts = 20
+
+    // MARK: 数据入口（设置面板已应用变换）
 
     func update(from dict: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(dict),
               let data = try? JSONSerialization.data(withJSONObject: dict),
               let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
         let applied = YushangFloatSettings.yushangApply(parsed)
-        let signature = Self.yushangSignature(applied)
         currentData = applied
-        guard signature != yushangLastSignature else { return }
-        yushangLastSignature = signature
-        yushangScheduleRefresh()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
+            self.yushangHosting?.view.setNeedsLayout()
+            self.yushangHosting?.view.layoutIfNeeded()
+        }
     }
 
-    /// 设置面板改动后调用：重算签名并强制重渲染
+    /// 设置面板改动后调用：活视图直接重刷
     func yushangSettingsChanged() {
-        let applied = YushangFloatSettings.yushangApply(currentData)
-        yushangLastSignature = Self.yushangSignature(applied)
-        currentData = applied
-        if yushangStarted {
-            yushangLastRenderAt = .distantPast
-            yushangScheduleRefresh()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.yushangHosting?.rootView = FloatCanvas(data: self.currentData)
+            self.yushangHosting?.view.setNeedsLayout()
+            self.yushangHosting?.view.layoutIfNeeded()
         }
-    }
-
-    private static func yushangSignature(_ d: FloatData) -> String {
-        var s = (d.rare == true ? "R" : "-")
-        for r in d.rows.prefix(6) {
-            s += "|" + (r.name ?? r.key ?? "-") + ":" + String(r.weightPct ?? -1) + (r.voice100 == true ? "v" : "")
-        }
-        return s
     }
 
     // MARK: 开关
@@ -241,25 +238,27 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     func toggle() {
         DispatchQueue.main.async {
-            if self.isActive { self.yushangStop() } else { self.yushangStart() }
+            if self.isActive || self.yushangStarted { self.yushangStop() } else { self.yushangStart() }
         }
     }
 
-    private func yushangStart() {
-        // 已初始化过：PiP 被关掉时重新拉起即可，不必重建播放器
-        if yushangStarted, let _ = yushangPip {
-            yushangPlayer?.play()
-            yushangPipRequested = false
-            yushangTryStartPip()
-            YushangDiag.shared.log("PiP 重新拉起")
-            return
-        }
-        yushangStarted = true
+    // MARK: 启动（VideoCall 路线）
 
+    private func yushangStart() {
+        guard !yushangStarted else { return }
+        yushangStarted = true
+        yushangAttempt = 0
+        yushangPipRequested = false
+
+        // VideoCall PiP 的音频前置：playback + mixWithOthers（不抢别的 App 音频）
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
-        try? session.setActive(true)
-        // 视频无音轨：静音循环保活，否则切后台进程被挂起，画中画会被系统收回
+        do {
+            try session.setCategory(.playback, mode: .default, options: .mixWithOthers)
+            try session.setActive(true)
+        } catch {
+            YushangDiag.shared.log("音频会话失败: \(error.localizedDescription)")
+        }
+        // 静音循环保底（VideoCall 本身保活，这是兜底）
         YushangSilenceLoop.shared.start()
 
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
@@ -268,153 +267,105 @@ final class FloatPiPController: NSObject, ObservableObject {
             return
         }
 
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        yushangPlayer = player
-
-        let layer = AVPlayerLayer(player: player)
-        layer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
-        layer.videoGravity = .resizeAspect
-        yushangPlayerLayer = layer
-
-        if let window = Self.yushangKeyWindow() {
-            let host = UIView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
-            host.backgroundColor = .clear
-            host.isUserInteractionEnabled = false
-            host.layer.addSublayer(layer)
-            // 置于最底层：被 App 不透明背景遮住，用户看不见，但层在屏可见
-            window.insertSubview(host, at: 0)
-            yushangLayerHost = host
-            YushangDiag.shared.log("PiP 播放层已挂载 onScreen=\(host.window != nil)")
-        } else {
+        // 1) 源 view：必须在屏、bounds 非空（系统启动 PiP 的硬条件）
+        let source = UIView(frame: CGRect(origin: .zero, size: Self.yushangContentSize))
+        source.backgroundColor = .clear
+        source.isOpaque = false
+        source.isUserInteractionEnabled = false
+        source.layer.cornerRadius = 18
+        source.layer.cornerCurve = .continuous
+        source.clipsToBounds = true
+        guard let window = Self.yushangKeyWindow() else {
             YushangDiag.shared.log("PiP 挂载失败：拿不到窗口")
+            yushangFallbackStart()
+            return
         }
+        window.addSubview(source)
+        yushangSourceView = source
 
-        let pip = AVPictureInPictureController(playerLayer: layer)
-        pip?.delegate = self
-        pip?.canStartPictureInPictureAutomaticallyFromInline = true
+        // 2) 通话内容控制器：装活卡片视图
+        let content = AVPictureInPictureVideoCallViewController()
+        content.preferredContentSize = Self.yushangContentSize
+        content.view.backgroundColor = .clear
+        content.view.isOpaque = false
+        content.view.clipsToBounds = true
+        let host = UIHostingController(rootView: FloatCanvas(data: currentData))
+        host.view.frame = CGRect(origin: .zero, size: Self.yushangContentSize)
+        host.view.backgroundColor = .clear
+        host.view.isOpaque = false
+        content.addChild(host)
+        content.view.addSubview(host.view)
+        host.didMove(toParent: content)
+        yushangContentController = content
+        yushangHosting = host
+
+        // 3) 内容源 + 控制器
+        let source2 = AVPictureInPictureController.ContentSource(
+            activeVideoCallSourceView: source,
+            contentViewController: content
+        )
+        let pip = AVPictureInPictureController(contentSource: source2)
+        pip.delegate = self
+        pip.requiresLinearPlayback = true
         yushangPip = pip
-        yushangPossibleObs = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
+
+        yushangPossibleObs = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
             DispatchQueue.main.async {
-                guard let self, self.yushangStarted else { return }
+                guard let self else { return }
                 YushangDiag.shared.log("PiP possible=\(change.newValue ?? false)")
-                if change.newValue == true { self.yushangTryStartPip() }
+                self.yushangPollStart()
             }
         }
 
-        yushangRenderVideo { [weak self] ok in
-            guard let self, self.yushangStarted else { return }
-            if !ok {
-                YushangDiag.shared.log("PiP 视频生成失败，走 App 内回退面板")
-                self.yushangFallbackStart()
-                return
-            }
-            self.yushangSwapItem()
-            self.yushangPlayer?.play()
-            YushangDiag.shared.log("PiP 视频就绪 possible=\(self.yushangPip?.isPictureInPicturePossible ?? false)")
-            self.yushangTryStartPip()
-        }
+        YushangDiag.shared.log("PiP VideoCall 路线已构建 size=\(Int(Self.yushangContentSize.width))x\(Int(Self.yushangContentSize.height)) onScreen=\(source.window != nil)")
+        yushangPollStart()
     }
 
-    /// 等系统报告 possible=true 再拉起，过早调用会直接失败
-    private func yushangTryStartPip() {
-        guard yushangStarted, let pip = yushangPip else { return }
-        guard pip.isPictureInPicturePossible else { return }
-        guard !pip.isPictureInPictureActive, !yushangPipRequested else { return }
-        yushangPipRequested = true
-        pip.startPictureInPicture()
-        YushangDiag.shared.log("PiP startPictureInPicture 已调用")
+    /// 轮询就绪再 start（源在屏 + possible），最多 20 次 × 0.5s
+    private func yushangPollStart() {
+        guard yushangStarted, !yushangPipRequested, let pip = yushangPip else { return }
+        yushangStartWork?.cancel()
+        guard let source = yushangSourceView else { return }
+        let sourceReady = !source.bounds.isEmpty && source.window != nil
+        if sourceReady && pip.isPictureInPicturePossible {
+            yushangPipRequested = true
+            pip.startPictureInPicture()
+            YushangDiag.shared.log("PiP startPictureInPicture 已调用 attempt=\(yushangAttempt)")
+            return
+        }
+        guard yushangAttempt < Self.yushangMaxAttempts else {
+            YushangDiag.shared.log("PiP 就绪轮询超时（sourceReady=\(sourceReady) possible=\(pip.isPictureInPicturePossible)），走 App 内回退面板")
+            yushangFallbackStart()
+            return
+        }
+        yushangAttempt += 1
+        let work = DispatchWorkItem { [weak self] in self?.yushangPollStart() }
+        yushangStartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     private func yushangStop() {
         yushangStarted = false
         yushangPipRequested = false
+        yushangStartWork?.cancel()
+        yushangStartWork = nil
         yushangPossibleObs?.invalidate()
         yushangPossibleObs = nil
         yushangPip?.stopPictureInPicture()
         yushangPip?.delegate = nil
         yushangPip = nil
-        yushangLooper?.disableLooping()
-        yushangLooper = nil
-        yushangPlayer?.pause()
-        yushangPlayer?.removeAllItems()
-        yushangPlayer = nil
-        yushangPlayerLayer?.removeFromSuperlayer()
-        yushangPlayerLayer = nil
-        yushangLayerHost?.removeFromSuperview()
-        yushangLayerHost = nil
-        if let url = yushangVideoURL { try? FileManager.default.removeItem(at: url) }
-        yushangVideoURL = nil
+        yushangHosting?.willMove(toParent: nil)
+        yushangHosting?.view.removeFromSuperview()
+        yushangHosting?.removeFromParent()
+        yushangHosting = nil
+        yushangContentController = nil
+        yushangSourceView?.removeFromSuperview()
+        yushangSourceView = nil
         YushangSilenceLoop.shared.stop()
-        yushangLastSignature = ""
         isActive = false
         fallbackActive = false
         yushangNotifyState()
     }
-
-    // MARK: 视频生成与换片
-
-    private func yushangScheduleRefresh() {
-        guard yushangStarted else { return }
-        guard !yushangRendering else {
-            yushangPendingRefresh = true
-            return
-        }
-        // 编码限流：附近数据可能每秒变，2 秒内的变化合并到下一次
-        let since = Date().timeIntervalSince(yushangLastRenderAt)
-        if since < 2 {
-            guard !yushangPendingRefresh else { return }
-            yushangPendingRefresh = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + (2 - since)) { [weak self] in
-                self?.yushangPendingRefresh = false
-                self?.yushangScheduleRefresh()
-            }
-            return
-        }
-        yushangLastRenderAt = Date()
-        yushangRenderVideo { [weak self] ok in
-            guard let self, self.yushangStarted else { return }
-            if ok {
-                self.yushangSwapItem()
-                self.yushangPlayer?.play()
-            }
-        }
-    }
-
-    private func yushangRenderVideo(completion: @escaping (Bool) -> Void) {
-        guard !yushangRendering else { completion(false); return }
-        yushangRendering = true
-        yushangVideoSeq += 1
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("yushang-pip-\(yushangVideoSeq).mp4")
-        let image = YushangCardRenderer.yushangImage(data: currentData)
-        let oldURL = yushangVideoURL
-        YushangPiPVideoWriter.yushangWrite(image: image, to: url) { [weak self] ok in
-            guard let self else { return }
-            self.yushangRendering = false
-            if ok {
-                self.yushangVideoURL = url
-                if let old = oldURL { try? FileManager.default.removeItem(at: old) }
-                YushangDiag.shared.log("PiP 视频已生成 \(self.yushangVideoSeq)")
-            }
-            completion(ok)
-        }
-    }
-
-    private func yushangSwapItem() {
-        guard let player = yushangPlayer, let url = yushangVideoURL else { return }
-        yushangLooper?.disableLooping()
-        let item = AVPlayerItem(url: url)
-        yushangLooper = AVPlayerLooper(player: player, templateItem: item)
-    }
-
-    private static func yushangKeyWindow() -> UIWindow? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
-            ?? scenes.flatMap { $0.windows }.first
-    }
-
-    // MARK: fallback（PiP 不可用 → App 内面板）
 
     private func yushangFallbackStart() {
         isActive = true
@@ -425,6 +376,12 @@ final class FloatPiPController: NSObject, ObservableObject {
     private func yushangNotifyState() {
         NotificationCenter.default.post(name: .yushangPipChanged, object: nil)
         WebShell.shared.pushFloatState(open: isActive)
+    }
+
+    private static func yushangKeyWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+            ?? scenes.flatMap { $0.windows }.first
     }
 }
 
@@ -447,7 +404,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
-        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription + " possible=\(pictureInPictureController.isPictureInPicturePossible)")
+        YushangDiag.shared.log("PiP 启动失败: " + error.localizedDescription)
         yushangPipRequested = false
         yushangFallbackStart()
     }
@@ -458,7 +415,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         YushangDiag.shared.log("PiP 已关闭")
-        yushangPipRequested = false
+        if yushangStarted { yushangStop() }
         isActive = false
         fallbackActive = false
         yushangNotifyState()
