@@ -110,7 +110,6 @@ struct RootView: View {
                 }
                 .padding(.bottom, 30)
             }
-            .scrollDismissesKeyboard(.immediately)
 
             // PiP 不可用时的 App 内悬浮面板
             if status.pipFallback && status.pipActive {
