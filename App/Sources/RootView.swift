@@ -4,6 +4,11 @@ import NetworkExtension
 
 // MARK: - 状态模型
 
+/// NETunnelProviderManager 必须持有引用：状态通知里要读它的 connection
+enum YushangVPN {
+    static var yushangManager: NETunnelProviderManager?
+}
+
 final class YushangStatusModel: ObservableObject {
 
     @Published var vpnStatus: NEVPNStatus = .disconnected
@@ -19,7 +24,7 @@ final class YushangStatusModel: ObservableObject {
     init() {
         yushangObservers.append(NotificationCenter.default.addObserver(
             forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
-                let s = NEVPNManager.shared().connection.status
+                let s = YushangVPN.yushangManager?.connection.status ?? .invalid
                 self?.vpnStatus = s
                 YushangDiag.shared.log("VPN 状态变化: \(s.rawValue) " + YushangStatusModel.yushangName(s))
             })
@@ -127,8 +132,21 @@ struct RootView: View {
             diag.log("RootView 出现")
             TunnelBridge.shared.start()
             NotifyCenter.shared.requestAuthorization()
-            status.vpnStatus = NEVPNManager.shared().connection.status
-            diag.log("初始 VPN 状态=" + status.vpnStatusText)
+            // 读已有配置（含上次安装残留），顺便拿到真实状态
+            NETunnelProviderManager.loadAllFromPreferences { managers, error in
+                DispatchQueue.main.async {
+                    if let error {
+                        diag.log("loadAllFromPreferences 失败: " + error.localizedDescription)
+                    }
+                    if let m = managers?.first {
+                        YushangVPN.yushangManager = m
+                        status.vpnStatus = m.connection.status
+                        diag.log("已有配置 isEnabled=\(m.isEnabled) status=\(status.vpnStatusText)")
+                    } else {
+                        diag.log("初始 VPN 状态=" + status.vpnStatusText + "（无既有配置）")
+                    }
+                }
+            }
         }
         .fullScreenCover(isPresented: $yushangShowConsole) {
             YushangConsoleView()
@@ -346,49 +364,91 @@ struct RootView: View {
     private func yushangEnableVPN() {
         yushangBusy = true
         status.yushangSetError(nil)
-        let manager = NEVPNManager.shared()
-        YushangDiag.shared.log("VPN loadFromPreferences…")
-        manager.loadFromPreferences { error in
+        // ⚠️ NETunnelProviderProtocol 只能挂在 NETunnelProviderManager 上；
+        //    用 NEVPNManager.shared() 会报 #1 Missing protocol or protocol has invalid type
+        yushangLogAppexProbe()
+        YushangDiag.shared.log("loadAllFromPreferences…")
+        NETunnelProviderManager.loadAllFromPreferences { managers, error in
             DispatchQueue.main.async {
                 if let error {
-                    status.yushangSetError(error, prefix: "loadFromPreferences 失败")
+                    status.yushangSetError(error, prefix: "loadAllFromPreferences 失败")
                     yushangBusy = false
                     return
                 }
-                YushangDiag.shared.log("loadFromPreferences OK，开始写配置")
-                let proto = NETunnelProviderProtocol()
-                proto.providerBundleIdentifier = "com.yushang.xiaoye.tunnel"
-                proto.serverAddress = "小野隧道"
-                proto.providerConfiguration = ["port": 8195]
-                manager.protocolConfiguration = proto
-                manager.isEnabled = true
-                manager.localizedDescription = "小野"
+                let existing = managers ?? []
+                YushangDiag.shared.log("已有配置数=" + String(existing.count) + "，清理后重建")
+                // 上一次失败可能留下半残配置，复用它会持续 #1，先全部移除
+                yushangRemoveAll(existing, index: 0) {
+                    yushangCreateFresh()
+                }
+            }
+        }
+    }
 
-                manager.saveToPreferences { saveError in
+    /// 诊断：扩展 appex 是否真的在包内、CFBundleIdentifier 能否读到
+    private func yushangLogAppexProbe() {
+        guard let plugins = Bundle.main.builtInPlugInsPath else {
+            YushangDiag.shared.log("appex 探测: builtInPlugInsPath=nil")
+            return
+        }
+        let path = plugins + "/XiaoyeTunnel.appex"
+        let exists = FileManager.default.fileExists(atPath: path)
+        let bid = Bundle(path: path)?.bundleIdentifier ?? "nil"
+        YushangDiag.shared.log("appex 存在=" + String(exists) + " bid=" + bid)
+    }
+
+    private func yushangRemoveAll(_ list: [NETunnelProviderManager],
+                                  index: Int,
+                                  done: @escaping () -> Void) {
+        guard index < list.count else { done(); return }
+        list[index].removeFromPreferences { error in
+            DispatchQueue.main.async {
+                if let error {
+                    YushangDiag.shared.log("移除旧配置#" + String(index) + " 失败: " + error.localizedDescription)
+                }
+                yushangRemoveAll(list, index: index + 1, done: done)
+            }
+        }
+    }
+
+    private func yushangCreateFresh() {
+        let manager = NETunnelProviderManager()
+        YushangVPN.yushangManager = manager
+
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = "com.yushang.xiaoye.tunnel"
+        proto.serverAddress = "Xiaoye"
+        proto.providerConfiguration = ["port": 8195]
+        manager.protocolConfiguration = proto
+        manager.isEnabled = true
+        manager.localizedDescription = "小野"
+
+        YushangDiag.shared.log("协议=" + String(describing: type(of: proto))
+                               + " bid=" + (proto.providerBundleIdentifier ?? "nil"))
+
+        manager.saveToPreferences { saveError in
+            DispatchQueue.main.async {
+                if let saveError {
+                    status.yushangSetError(saveError, prefix: "saveToPreferences 失败")
+                    yushangBusy = false
+                    return
+                }
+                YushangDiag.shared.log("saveToPreferences OK，重载并启动")
+                manager.loadFromPreferences { reloadError in
                     DispatchQueue.main.async {
-                        if let saveError {
-                            status.yushangSetError(saveError, prefix: "saveToPreferences 失败")
+                        if let reloadError {
+                            status.yushangSetError(reloadError, prefix: "重载配置失败")
                             yushangBusy = false
                             return
                         }
-                        YushangDiag.shared.log("saveToPreferences OK，重新加载后启动")
-                        manager.loadFromPreferences { reloadError in
-                            DispatchQueue.main.async {
-                                if let reloadError {
-                                    status.yushangSetError(reloadError, prefix: "重载配置失败")
-                                    yushangBusy = false
-                                    return
-                                }
-                                YushangDiag.shared.log("isEnabled=\(manager.isEnabled) status=\(manager.connection.status.rawValue)")
-                                do {
-                                    try manager.connection.startVPNTunnel()
-                                    YushangDiag.shared.log("startVPNTunnel 已调用")
-                                } catch {
-                                    status.yushangSetError(error, prefix: "startVPNTunnel 抛出")
-                                }
-                                yushangBusy = false
-                            }
+                        YushangDiag.shared.log("isEnabled=\(manager.isEnabled) status=\(manager.connection.status.rawValue)")
+                        do {
+                            try manager.connection.startVPNTunnel()
+                            YushangDiag.shared.log("startVPNTunnel 已调用")
+                        } catch {
+                            status.yushangSetError(error, prefix: "startVPNTunnel 抛出")
                         }
+                        yushangBusy = false
                     }
                 }
             }
