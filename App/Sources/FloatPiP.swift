@@ -994,7 +994,10 @@ final class FloatPiPController: NSObject, ObservableObject {
             .filter { $0.yushangIsRare && $0.stale != true }
             .map { ($0.key ?? $0.name ?? "-", $0.name ?? $0.key ?? "-") })
         for (k, name) in yushangPrevRare where cur[k] == nil {
-            NotifyCenter.shared.notifyRareGone(name: name)
+            // 稀有离场通知可关（设置面板开关）
+            if YushangFloatSettings.yushangNotifyRareGone {
+                NotifyCenter.shared.notifyRareGone(name: name)
+            }
         }
         yushangPrevRare = cur
     }

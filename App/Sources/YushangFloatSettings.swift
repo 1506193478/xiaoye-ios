@@ -26,6 +26,18 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_radar") }
     }
 
+    /// 稀有离场通知开关（嫌频繁可关）
+    static var yushangNotifyRareGone: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_notify_rare_gone") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_notify_rare_gone") }
+    }
+
+    /// 仅双标签通知：开启后普通稀有出没通知被过滤，只有双标签组合才弹
+    static var yushangNotifyDoubleOnly: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_notify_double_only") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_notify_double_only") }
+    }
+
     /// 最多显示条目数（1~9）
     static var yushangMaxRows: Int {
         get { UserDefaults.standard.object(forKey: "yushang_float_maxrows") as? Int ?? 6 }
@@ -81,6 +93,8 @@ struct YushangFloatSettingsView: View {
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
     @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
+    @State private var yushangNotifyGone = YushangFloatSettings.yushangNotifyRareGone
+    @State private var yushangNotifyDoubleOnly = YushangFloatSettings.yushangNotifyDoubleOnly
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
     @State private var yushangHeight = YushangFloatSettings.yushangPipHeight
 
@@ -119,6 +133,13 @@ struct YushangFloatSettingsView: View {
                 yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
                 yushangToggleRow("显示雷达图", binding: $yushangRadar)
+
+                Text("通知")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(yushangText.opacity(0.45))
+                    .padding(.top, 2)
+                yushangToggleRow("稀有离场通知", binding: $yushangNotifyGone)
+                yushangToggleRow("仅双标签通知（过滤普通稀有）", binding: $yushangNotifyDoubleOnly)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("最多显示条目")
@@ -214,6 +235,12 @@ struct YushangFloatSettingsView: View {
         .onChange(of: yushangRadar) { v in
             YushangFloatSettings.yushangShowRadar = v
             FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangNotifyGone) { v in
+            YushangFloatSettings.yushangNotifyRareGone = v
+        }
+        .onChange(of: yushangNotifyDoubleOnly) { v in
+            YushangFloatSettings.yushangNotifyDoubleOnly = v
         }
         .onChange(of: yushangMaxRows) { v in
             YushangFloatSettings.yushangMaxRows = v

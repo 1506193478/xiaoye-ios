@@ -47,8 +47,10 @@ final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
         yushangPost(title: title, body: body)
     }
 
-    /// 稀有出没通知，60 秒内相同 title+body 去重
+    /// 稀有出没通知（H5 notifyRareSpawn），60 秒内相同 title+body 去重；
+    /// 「仅双标签通知」开启时普通稀有通知被过滤
     func notifyRare(payload: [String: Any]) {
+        if YushangFloatSettings.yushangNotifyDoubleOnly { return }
         let title = Self.yushangString(payload, keys: ["title", "name"]) ?? "稀有出没"
         let body = Self.yushangString(payload, keys: ["body", "content", "message", "desc"]) ?? "发现稀有宠物"
         yushangPostDeduped(title: title, body: body)
