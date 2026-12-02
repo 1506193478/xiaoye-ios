@@ -411,6 +411,13 @@
             el.style.display = 'none';
           }
         });
+        // 「控制台」孤立标题（压在 logo 上，iOS 无意义）
+        document.querySelectorAll('div,p,span,uni-view,uni-text').forEach(function (el) {
+          if (el.style.display === 'none') return;
+          if (el.children && el.children.length > 0) return;
+          var t = yushangTextOf(el).trim();
+          if (t === '控制台') el.style.display = 'none';
+        });
         // ② FAQ/弹层条目级过滤：仅限 FAQ 弹层内部，按条目文本藏 PC 词条目
         var faqRoots = [];
         document.querySelectorAll('div,uni-view').forEach(function (el) {
@@ -449,8 +456,9 @@
       if (!document.body) return;
       yushangBar = document.createElement('div');
       yushangBar.id = 'yushang-quickbar';
+      // 右下（tab 栏上方）：不与 H5 header 原生按钮重叠
       yushangBar.style.cssText =
-        'position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:8px;z-index:99999;' +
+        'position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);right:8px;z-index:99999;' +
         'display:flex;gap:6px;pointer-events:auto;';
       var links = [
         { label: '结果页', hash: '#/pages/result/index' },
