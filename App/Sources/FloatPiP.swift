@@ -307,6 +307,9 @@ struct FloatCanvas: View {
     var yushangLockBtn: Bool = false
     var yushangLocked: Bool = false
     var yushangOnLockToggle: (() -> Void)? = nil
+    /// PiP 内容层整幅铺满：系统画中画窗口四角由系统裁切，卡片自身必须画满整幅，
+    /// 否则圆角四角透出宿主背景，浅色/深色下都会有色差。App 内浮窗保持圆角玻璃。
+    var yushangFillFull: Bool = false
     /// 双击切换的雷达放大模式（App 内浮窗专用）
     var yushangRadarBig: Bool = false
 
@@ -314,21 +317,32 @@ struct FloatCanvas: View {
     private var yushangPalette: YushangPalette { .yushangDark }
     private var yushangText: Color { yushangPalette.yushangText }
     private var yushangAccent: Color { yushangPalette.yushangAccent }
+
+    /// PiP 宿主背景与卡片背景同一色源：统一为石墨渐变起点色，任何模式下都无色差。
+    static var yushangHostBackgroundColor: UIColor {
+        UIColor(red: 0.065, green: 0.068, blue: 0.072, alpha: 1)
+    }
+
     /// 紧凑窗附近条目上限（战斗态 2 条避免挤压；非战斗态 6 条网格）
     private var yushangCompactNearbyMax: Int { 2 }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 18)
-                .fill(
-                    LinearGradient(colors: [yushangPalette.yushangBgTop,
-                                            yushangPalette.yushangBgBottom],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1)
-                )
+            if yushangFillFull {
+                // PiP：整幅同色铺满，无圆角、无边框（四角由系统裁切）
+                Rectangle().fill(yushangPalette.yushangBgTop)
+            } else {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(
+                        LinearGradient(colors: [yushangPalette.yushangBgTop,
+                                                yushangPalette.yushangBgBottom],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18)
+                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1)
+                    )
+            }
             if yushangCompact {
                 yushangCompactBody
             } else if yushangRadarBig {
@@ -1050,10 +1064,12 @@ final class FloatPiPController: NSObject, ObservableObject {
     /// 当前尺寸下的紧凑判定：高度 < 150pt 时切单行模式
     private var yushangIsCompact: Bool { Self.yushangContentSize.height < 150 }
 
-    /// 按当前设置重建卡片（含紧凑模式判定）
+    /// 按当前设置重建卡片（含紧凑模式判定）。PiP 内容层整幅铺满，与宿主同色。
     private func yushangRebuildCards() {
         let compact = yushangIsCompact
-        yushangHosting?.rootView = FloatCanvas(data: currentData, yushangCompact: compact)
+        yushangHosting?.rootView = FloatCanvas(data: currentData,
+                                               yushangCompact: compact,
+                                               yushangFillFull: true)
         YushangFloatWindow.shared.yushangRebuild(compact: compact)
     }
 
@@ -1210,16 +1226,17 @@ final class FloatPiPController: NSObject, ObservableObject {
         // 2) 通话内容控制器：装 PiP 窗口里的活卡片（独立实例，数据由 update() 同步刷）
         let content = AVPictureInPictureVideoCallViewController()
         content.preferredContentSize = Self.yushangContentSize
-        content.view.backgroundColor = UIColor { traits in
-            traits.userInterfaceStyle == .dark
-                ? UIColor(red: 0.065, green: 0.068, blue: 0.072, alpha: 1)
-                : UIColor(red: 0.965, green: 0.955, blue: 0.93, alpha: 1)
-        }
+        // 宿主背景与 PiP 卡片同色源：不再跟随系统深浅，避免四角/边缘透出不同色。
+        content.view.backgroundColor = FloatCanvas.yushangHostBackgroundColor
         content.view.clipsToBounds = true
         let host = UIHostingController(rootView: FloatCanvas(
-            data: currentData, yushangCompact: yushangIsCompact))
+            data: currentData,
+            yushangCompact: yushangIsCompact,
+            yushangFillFull: true))
         host.view.frame = CGRect(origin: .zero, size: Self.yushangContentSize)
-        host.view.backgroundColor = .clear
+        host.view.backgroundColor = FloatCanvas.yushangHostBackgroundColor
+        host.view.isOpaque = true
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         content.addChild(host)
         content.view.addSubview(host.view)
         host.didMove(toParent: content)
