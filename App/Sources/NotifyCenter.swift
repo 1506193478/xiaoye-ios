@@ -51,6 +51,19 @@ final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
     func notifyRare(payload: [String: Any]) {
         let title = Self.yushangString(payload, keys: ["title", "name"]) ?? "稀有出没"
         let body = Self.yushangString(payload, keys: ["body", "content", "message", "desc"]) ?? "发现稀有宠物"
+        yushangPostDeduped(title: title, body: body)
+    }
+
+    /// 双标签组合通知（体型+声纹同时满足），独立去重
+    func notifyDoubleTag(name: String, tags: [String], level: Int?, weightPct: Double?) {
+        let lv = level.map { " Lv.\($0)" } ?? ""
+        let w = weightPct.map { " 体重\(Int($0))%" } ?? ""
+        let title = "⚡双标签稀有！" + tags.joined(separator: "+")
+        let body = "\(name)\(lv)\(w) 同时满足双标签，速去查看"
+        yushangPostDeduped(title: title, body: body)
+    }
+
+    private func yushangPostDeduped(title: String, body: String) {
         let key = title + "|" + body
         let now = Date().timeIntervalSince1970
         if let last = yushangDedup[key], now - last < yushangDedupWindow {

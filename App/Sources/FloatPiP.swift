@@ -90,6 +90,29 @@ struct FloatData: Decodable {
             return "\(Int(v))"
         }
 
+        /// 体型类标签（大块头/小不点）
+        var yushangSizeTag: String? {
+            (kindLabels ?? []).first(where: { $0 == "大块头" || $0 == "小不点" })
+        }
+
+        /// 声纹类标签（婉转声/粗嗓门，含分贝字段前缀判定）
+        var yushangVoiceTag: String? {
+            if let t = (kindLabels ?? []).first(where: { $0 == "婉转声" || $0 == "粗嗓门" }) {
+                return t
+            }
+            if let v = yushangVoiceShort {
+                if v.hasPrefix("婉转声") { return "婉转声" }
+                if v.hasPrefix("粗嗓门") { return "粗嗓门" }
+            }
+            return nil
+        }
+
+        /// 双标签组合（体型 + 声纹同时满足），如「大块头+婉转声」
+        var yushangDoubleTags: [String]? {
+            guard let s = yushangSizeTag, let v = yushangVoiceTag else { return nil }
+            return [s, v]
+        }
+
         /// Double 或 "98%" 式字符串都接受
         static func yushangNumber(_ c: KeyedDecodingContainer<RK>, forKey k: RK) -> Double? {
             if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
@@ -123,6 +146,11 @@ struct FloatData: Decodable {
     var yushangRareCount: Int {
         let n = rows.filter { $0.yushangIsRare && $0.stale != true }.count
         return max(n, rare == true ? 1 : 0)
+    }
+
+    /// 双标签组合行（体型+声纹同时满足，非离屏），置顶横幅与弹窗通知用
+    var yushangDoubleTagRow: Row? {
+        rows.first(where: { $0.yushangDoubleTags != nil && $0.stale != true })
     }
 
     /// 渲染顺序：稀有置顶 → 正常 → 离屏
@@ -286,7 +314,9 @@ struct FloatCanvas: View {
     private var yushangFullBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             yushangHeader
-            if data.yushangRareCount > 0 {
+            if let row = data.yushangDoubleTagRow {
+                yushangDoubleTagBanner(row)
+            } else if data.yushangRareCount > 0 {
                 yushangRareBanner(data.yushangRareCount)
             }
             if let battle = data.battle, battle.yushangActive {
@@ -327,6 +357,14 @@ struct FloatCanvas: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
+                } else if let row = data.yushangDoubleTagRow {
+                    Text("双标签 \(row.yushangDoubleTags?.joined(separator: "+") ?? "")")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(red: 0.95, green: 0.45, blue: 0.15)))
                 } else if data.yushangRareCount > 0 {
                     Text("稀有×\(data.yushangRareCount)")
                         .font(.system(size: 10, weight: .bold))
@@ -444,6 +482,38 @@ struct FloatCanvas: View {
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
+    }
+
+    /// 双标签组合横幅（体型+声纹同时满足，最高优先级：金红渐变 ⚡）
+    @ViewBuilder
+    private func yushangDoubleTagBanner(_ row: FloatData.Row) -> some View {
+        HStack(spacing: 8) {
+            Text("⚡")
+                .font(.system(size: 14, weight: .bold))
+            Text("双标签！")
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+            Text(row.name ?? row.key ?? "-")
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+            ForEach(row.yushangDoubleTags ?? [], id: \.self) { tag in
+                Text(tag)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.black.opacity(0.35)))
+            }
+            Spacer()
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(
+            LinearGradient(colors: [Color(red: 0.95, green: 0.45, blue: 0.15),
+                                    Color(red: 0.9, green: 0.3, blue: 0.35)],
+                           startPoint: .leading, endPoint: .trailing)
+        )
     }
 
     /// 稀有事件置顶横幅：rare 行存在时卡片顶部弹提示（大块头/小不点/±100dB 同源判定）
@@ -830,6 +900,13 @@ final class FloatPiPController: NSObject, ObservableObject {
               let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
         let applied = YushangFloatSettings.yushangApply(parsed)
         currentData = applied
+        // 双标签组合（体型+声纹同时满足）：置顶横幅由渲染层画，这里发系统通知
+        if let row = applied.yushangDoubleTagRow, let tags = row.yushangDoubleTags {
+            NotifyCenter.shared.notifyDoubleTag(name: row.name ?? row.key ?? "-",
+                                                tags: tags,
+                                                level: row.level,
+                                                weightPct: row.weightPct)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.yushangRebuildCards()
