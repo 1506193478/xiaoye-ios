@@ -140,6 +140,18 @@ extension WebShell: WKNavigationDelegate {
               clearInterval(timer);
               return;
             }
+            // 无「开始」按钮：已是停止/重连状态。找任何采集控制按钮点一下，
+            // 让 VPN 重连后引擎能自愈（否则二次开 VPN 抓包永远起不来）。
+            for (var j = 0; j < all.length; j++) {
+              var e2 = all[j];
+              var t2 = (e2.innerText || '').trim();
+              if (!t2 || t2.length > 12 || e2.offsetParent === null) continue;
+              if (t2.indexOf('停止') === 0) continue;   // 已在跑，不点，避免停掉
+              if (t2.indexOf('获取') < 0 && t2.indexOf('采集') < 0 && t2.indexOf('抓包') < 0) continue;
+              try { e2.click(); console.warn('[autoStart] re-click: ' + t2); } catch (e) { console.warn('[autoStart] re-click error'); }
+              clearInterval(timer);
+              return;
+            }
             if (tries >= 25) { console.warn('[autoStart] button not found'); clearInterval(timer); }
           }, 600);
         })();
