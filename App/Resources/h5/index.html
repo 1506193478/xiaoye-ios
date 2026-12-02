@@ -353,14 +353,15 @@
       .header { display: none !important; }
       .page > .hd .logo, .page > .hd .hd-ava-wrap,
       .page > .hd .hd-l > .logo, .page > .hd .hd-l > .hd-ava-wrap { display: none !important; }
-      /* 保留 toolbar/内容/dock 原位置：只删节点，不重排其它模块 */
-      .status-card, .card:has(.status-actions), .card:has(".status-err"),
-      .npcap-card, .card:has(".device-hint") { display: none !important; }
+      /* 只隐藏 npcap 状态文字/按钮本体，不隐藏包含采集控制的整张卡 */
+      .status-actions, .status-err, .status-ico, .status-title, .status-sub,
+      .npcap-card, .device-hint { display: none !important; }
 
       /* ---- 关闭悬浮窗：从右上移到空卡右下（图3位置），原位置留空不挤压其它模块 ---- */
       .page { position: relative !important; }
-      .page > .hd > .hd-r { position: static !important; }
-      .page > .hd .hd-r .btn-line {
+      /* 附近页没有独立路由类，用“页面包含 .toolbar 且 .hd-r 含 .btn-line”精确命中 */
+      .page:has(> .toolbar) > .hd > .hd-r { position: static !important; }
+      .page:has(> .toolbar) > .hd .hd-r .btn-line {
         position: absolute !important;
         right: 18px !important;
         bottom: 96px !important;
@@ -369,19 +370,13 @@
         font-size: 12px !important;
       }
 
-      /* ---- 草系页 / 结果页内容整体下沉（图5→图6、图7）---- */
-      .page:has(.grass-progress) > .toolbar,
-      .page:has(.grass-progress) > .content,
-      .page:has(.grass-progress) > .cols,
-      .page:has(.grass-progress) > .card { margin-top: 30px !important; }
-      .page:has(.filter-toolbar) > .content,
-      .page:has(.filter-toolbar) > .cols,
-      .page:has(.filter-toolbar) > .empty,
-      .page:has(.filter-toolbar) > .card { margin-top: 24px !important; }
-      .page:has(.result-tabs) > .content,
-      .page:has(.result-tabs) > .cols,
-      .page:has(.result-tabs) > .empty,
-      .page:has(.result-tabs) > .card { margin-top: 24px !important; }
+      /* 草系页：.page 直接含 .cols；结果页：.page 直接含 .tabs-bar */
+      .page:has(> .cols) > .cols,
+      .page:has(> .cols) > .card { padding-top: 30px !important; }
+      .page:has(> .tabs-bar) > .tabs-bar,
+      .page:has(> .tabs-bar) > .cols,
+      .page:has(> .tabs-bar) > .card,
+      .page:has(> .tabs-bar) > .empty { padding-top: 24px !important; }
 
       /* ============================================================
          第二轮清扫：全部残留浅色底 → 双主题玻璃/半透明色块
