@@ -313,7 +313,14 @@
 
     // ---------- 监听器（返回取消订阅函数） ----------
     onPcapBytes: function (cb) { return yushangPcapBytesListener.on(cb); },
-    onNearbyTick: function (cb) { return yushangTickListener.on(cb); },
+    onNearbyTick: function (cb) {
+      // H5 在 tick 回调里同步 flushToFloat 写 localStorage；
+      // 回调返回后立刻直推 floatData——后台页面 setInterval 挂起时悬浮窗照常更新
+      return yushangTickListener.on(function (p) {
+        cb(p);
+        yushangPushFloat();
+      });
+    },
     onCaptureEvent: function (cb) { return yushangCaptureEventListener.on(cb); },
     onFloatState: function (cb) { return yushangFloatStateListener.on(cb); },
     onFloatWinChanged: function (cb) { return yushangFloatWinChangedListener.on(cb); },
@@ -343,21 +350,29 @@
     }
   }
 
+  // 直推一次 floatData（内容有变化才推）。两条驱动链：
+  //   ① 页面 setInterval 1 秒（前台兜底，后台会被 WKWebView 挂起）
+  //   ② 原生 tick → onNearbyTick 回调后立刻推（evaluateJavaScript 驱动，后台保活）
+  //    —— H5 的 tick 回调里同步 flushToFloat 写 localStorage，回调返回时数据已新鲜
+  var yushangLastFloatRaw = '';
+  function yushangPushFloat() {
+    try {
+      if (typeof window.webkit === 'undefined' ||
+          !window.webkit.messageHandlers ||
+          typeof window.webkit.messageHandlers.floatData === 'undefined') return;
+      var obj = yushangCollectFloatJson();
+      if (obj === null) return;
+      var raw = JSON.stringify(obj);
+      if (raw === yushangLastFloatRaw) return;   // 无变化不推
+      yushangLastFloatRaw = raw;
+      window.webkit.messageHandlers.floatData.postMessage(obj);
+    } catch (e) { /* 环境异常静默 */ }
+  }
+
   if (typeof window.webkit !== 'undefined' &&
       window.webkit.messageHandlers &&
       typeof window.webkit.messageHandlers.floatData !== 'undefined') {
-    var yushangLastFloatRaw = '';
-    setInterval(function () {
-      var obj = yushangCollectFloatJson();
-      if (obj === null) return;
-      var raw;
-      try { raw = JSON.stringify(obj); } catch (e) { return; }
-      if (raw === yushangLastFloatRaw) return;   // 无变化不推
-      yushangLastFloatRaw = raw;
-      try {
-        window.webkit.messageHandlers.floatData.postMessage(obj);
-      } catch (e) { /* 环境异常静默 */ }
-    }, 1000);
+    setInterval(yushangPushFloat, 1000);
   }
 
   // ---------- iOS 无用 UI 隐藏 + 直达按钮条 ----------
@@ -383,6 +398,19 @@
       return (el && el.textContent) ? el.textContent : '';
     }
 
+    // 采集卡保活：卡内含 开始/停止/抓包/采集 字样的按钮就不整卡藏
+    // （整卡藏掉采集控制卡会让 H5 引擎起不来 → 悬浮窗数据冻结）
+    function yushangHasVitalButton(el) {
+      var vital = false;
+      try {
+        el.querySelectorAll('button,uni-button,[class*=btn],[class*=Btn]').forEach(function (b) {
+          var bt = (b.textContent || '').trim();
+          if (bt && bt.length <= 12 && /开始|停止|抓包|采集/.test(bt)) vital = true;
+        });
+      } catch (e2) { /* 静默 */ }
+      return vital;
+    }
+
     function yushangHitAny(t, words) {
       for (var i = 0; i < words.length; i++) {
         if (t.indexOf(words[i]) >= 0) return true;
@@ -395,6 +423,7 @@
         // ① PC 专属整卡：card 标题命中 / eco-row / 底部说明区文本命中
         document.querySelectorAll('.card, .eco-row, .footer, .note, .tips').forEach(function (el) {
           if (el.style.display === 'none') return;
+          if (yushangHasVitalButton(el)) return;   // 采集控制卡不藏
           var t = yushangTextOf(el);
           if (t.length > 600) return;              // 太长的容器不整卡藏
           if (yushangHitAny(t, yushangJunkTitles)) el.style.display = 'none';
@@ -402,6 +431,7 @@
         // card-title 命中的卡（标题文本短、精确）
         document.querySelectorAll('.card').forEach(function (el) {
           if (el.style.display === 'none') return;
+          if (yushangHasVitalButton(el)) return;   // 采集控制卡不藏
           var t = yushangTextOf(el.querySelector('.card-title'));
           if (t && yushangHitAny(t, yushangJunkTitles)) el.style.display = 'none';
         });
