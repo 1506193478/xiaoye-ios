@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// 悬浮窗卡片显示设置（存 UserDefaults，渲染前对数据做变换）。
 /// 画中画窗口没有交互能力，设置入口在 App 主界面的「悬浮窗设置」。
@@ -94,6 +95,8 @@ struct YushangFloatSettingsView: View {
     @State private var yushangNotifyDoubleOnly = YushangFloatSettings.yushangNotifyDoubleOnly
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
     @State private var yushangHeight = YushangFloatSettings.yushangPipHeight
+    @State private var yushangShowLog = false
+    @StateObject private var yushangDiag = YushangDiag.shared
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
 
@@ -178,6 +181,53 @@ struct YushangFloatSettingsView: View {
                         }
 
                         yushangCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                yushangSectionTitle("诊断日志")
+                                Text("首页只保留导出入口；详细日志需点击后进入查看，可复制或导出 txt。")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                                Button {
+                                    yushangDiag.yushangExportLogFile()
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "square.and.arrow.up")
+                                        Text("导出日志")
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                    }
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(yushangPalette.yushangText)
+                                    .padding(12)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(yushangPalette.yushangPanel)
+                                            .overlay(RoundedRectangle(cornerRadius: 12)
+                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                    )
+                                }
+                                Button {
+                                    yushangShowLog = true
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "doc.text.magnifyingglass")
+                                        Text("详细日志")
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                    }
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(yushangPalette.yushangText)
+                                    .padding(12)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(yushangPalette.yushangPanel)
+                                            .overlay(RoundedRectangle(cornerRadius: 12)
+                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                    )
+                                }
+                            }
+                        }
+
+                        yushangCard {
                             VStack(alignment: .leading, spacing: 12) {
                                 yushangSectionTitle("布局")
                                 VStack(alignment: .leading, spacing: 8) {
@@ -229,6 +279,9 @@ struct YushangFloatSettingsView: View {
                 }
             }
             .padding(.horizontal, 20)
+        }
+        .sheet(isPresented: $yushangShowLog) {
+            YushangDiagnosticLogView()
         }
         .onChange(of: yushangWeight) { v in
             YushangFloatSettings.yushangShowWeight = v
@@ -335,5 +388,126 @@ struct YushangFloatSettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
         )
+    }
+}
+
+/// 诊断日志详情：完整文本按需进入查看，支持单独复制且不放在首页长列表里。
+struct YushangDiagnosticLogView: View {
+    @Environment(\.dismiss) private var yushangDismiss
+    @StateObject private var theme = YushangTheme.shared
+    @StateObject private var diag = YushangDiag.shared
+    @State private var yushangCopied = false
+    @State private var yushangCopyNotice = false
+
+    private var yushangPalette: YushangPalette { theme.yushangPalette }
+    private var yushangLogText: String {
+        let text = diag.allText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "（暂无诊断日志）" : text
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [yushangPalette.yushangBgTop, yushangPalette.yushangBgBottom],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("详细日志")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(yushangPalette.yushangText)
+                        Text("完整诊断文本 · 可复制或导出")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                    Spacer()
+                    Button {
+                        yushangDismiss()
+                    } label: {
+                        Text("完成")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(yushangPalette.yushangText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(yushangPalette.yushangGlass)
+                                    .overlay(Capsule().strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        UIPasteboard.general.string = yushangLogText
+                        yushangCopied = true
+                        yushangCopyNotice = true
+                        diag.log("详细日志已复制")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            yushangCopyNotice = false
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: yushangCopied ? "checkmark.circle.fill" : "doc.on.doc")
+                            Text(yushangCopied ? "已复制" : "复制")
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(yushangPalette.yushangText)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(yushangPalette.yushangPanel)
+                                .overlay(RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                        )
+                    }
+                    Button {
+                        diag.yushangExportLogFile()
+                    } label: {
+                        HStack {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("导出日志")
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(yushangPalette.yushangText)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(yushangPalette.yushangPanel)
+                                .overlay(RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                        )
+                    }
+                }
+
+                ScrollView {
+                    Text(yushangLogText)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(yushangPalette.yushangTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(yushangPalette.yushangLogBackground)
+                                .overlay(RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                        )
+                }
+                if yushangCopyNotice {
+                    Text("已复制到剪贴板")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(yushangPalette.yushangText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(yushangPalette.yushangGlassStrong))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(20)
+        }
     }
 }

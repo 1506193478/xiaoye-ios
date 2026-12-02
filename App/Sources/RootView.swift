@@ -81,6 +81,7 @@ struct RootView: View {
     @StateObject private var diag = YushangDiag.shared
     @State private var yushangShowConsole = false
     @State private var yushangShowSettings = false
+    @State private var yushangShowLog = false
     @State private var yushangBusy = false
     @State private var yushangTaps = 0
     @StateObject private var theme = YushangTheme.shared
@@ -143,6 +144,9 @@ struct RootView: View {
         .sheet(isPresented: $yushangShowSettings) {
             YushangFloatSettingsView()
                 .interactiveDismissDisabled(true)
+        }
+        .sheet(isPresented: $yushangShowLog) {
+            YushangDiagnosticLogView()
         }
     }
 
@@ -347,47 +351,31 @@ struct RootView: View {
 
     @ViewBuilder
     private func yushangLogPanel() -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("诊断日志")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(yushangPalette.yushangTextSecondary)
                 Spacer()
                 Button {
-                    UIPasteboard.general.string = diag.allText
-                    diag.log("日志已复制到剪贴板")
+                    diag.yushangExportLogFile()
                 } label: {
-                    Text("复制")
+                    Text("导出")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(yushangAccent)
                 }
                 Button {
-                    diag.clear()
+                    yushangShowLog = true
                 } label: {
-                    Text("清空")
+                    Text("详细")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(yushangPalette.yushangTextSecondary)
                         .padding(.leading, 10)
                 }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Array(diag.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(yushangPalette.yushangTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(8)
-            }
-            .frame(height: 150)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(yushangPalette.yushangLogBackground)
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-            )
+            Text("完整日志请在设置中进入「详细日志」查看或复制；导出为 txt 文件发送。")
+                .font(.system(size: 11))
+                .foregroundColor(yushangPalette.yushangTextSecondary)
         }
         .padding(.horizontal, 20)
     }

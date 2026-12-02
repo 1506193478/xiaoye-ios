@@ -336,6 +336,14 @@
       .btn-donate { display: none !important; }
       .card:has(.eco-row), .eco-row, .eco-divider { display: none !important; }
 
+      /* ---- iOS 独立版删除项：PC 网卡/端口/热点/导入 pcap/云导出 都是桌面端能力 ---- */
+      .nic-box, .nic-field, .btn-detect, .device-hint,
+      .pcap-import, .pc-import, .import-pcap,
+      .phone-box, .phone-actions, .phone-cred, .phone-steps, .qr-wrap, .modal-qr-img,
+      .btn-cloud-export, .cloud-export, .cloud-panel, .result-path-copy {
+        display: none !important;
+      }
+
       /* ============================================================
          第二轮清扫：全部残留浅色底 → 双主题玻璃/半透明色块
          ============================================================ */
