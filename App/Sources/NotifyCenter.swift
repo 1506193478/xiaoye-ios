@@ -63,6 +63,11 @@ final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
         yushangPostDeduped(title: title, body: body)
     }
 
+    /// 稀有离场通知：已在上场名单的稀有从附近列表消失
+    func notifyRareGone(name: String) {
+        yushangPostDeduped(title: "稀有已离开", body: "\(name) 已从附近消失，别再等了")
+    }
+
     private func yushangPostDeduped(title: String, body: String) {
         let key = title + "|" + body
         let now = Date().timeIntervalSince1970

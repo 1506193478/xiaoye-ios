@@ -12,6 +12,12 @@ final class YushangFloatWindow {
     private(set) var visible = false
     /// 当前紧凑模式（由 FloatPiPController 按尺寸判定后同步）
     private var yushangCompactMode = false
+    /// 防误触锁定：锁定后拖动/捏合禁用（记忆）
+    private var yushangLocked = UserDefaults.standard.bool(forKey: "yushang_float_locked")
+    /// 双击切换的雷达放大模式（不记忆，默认列表）
+    private var yushangRadarBig = false
+    private var yushangPanGesture: UIPanGestureRecognizer?
+    private var yushangPinchGesture: UIPinchGestureRecognizer?
 
     /// 卡片内容视图（有渲染内容）。PiP 的 activeVideoCallSourceView 需要非空内容的在屏视图，
     /// 空透明 UIView 会导致 startPictureInPicture 静默失败——App 内浮窗本体就是 source。
@@ -62,7 +68,7 @@ final class YushangFloatWindow {
     func yushangRefresh(data: FloatData) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.visible else { return }
-            self.yushangHost?.rootView = FloatCanvas(data: data, yushangCompact: self.yushangCompactMode)
+            self.yushangHost?.rootView = self.yushangMakeRootView(data)
         }
     }
 
@@ -71,9 +77,28 @@ final class YushangFloatWindow {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.visible else { return }
             self.yushangCompactMode = compact
-            self.yushangHost?.rootView = FloatCanvas(
-                data: FloatPiPController.shared.currentData, yushangCompact: compact)
+            self.yushangHost?.rootView = self.yushangMakeRootView(FloatPiPController.shared.currentData)
         }
+    }
+
+    /// 统一 rootView 构造（App 内浮窗带锁钮；锁定状态与雷达放大模式一并带上）
+    private func yushangMakeRootView(_ data: FloatData) -> FloatCanvas {
+        FloatCanvas(data: data,
+                    yushangCompact: yushangCompactMode,
+                    yushangLockBtn: true,
+                    yushangLocked: yushangLocked,
+                    yushangOnLockToggle: { [weak self] in self?.yushangToggleLock() },
+                    yushangRadarBig: yushangRadarBig)
+    }
+
+    /// 锁定切换：锁后拖动/捏合禁用
+    private func yushangToggleLock() {
+        yushangLocked.toggle()
+        UserDefaults.standard.set(yushangLocked, forKey: "yushang_float_locked")
+        yushangPanGesture?.isEnabled = !yushangLocked
+        yushangPinchGesture?.isEnabled = !yushangLocked
+        yushangHost?.rootView = yushangMakeRootView(FloatPiPController.shared.currentData)
+        YushangDiag.shared.log("浮窗锁定=\(yushangLocked)")
     }
 
     func yushangApplySize(_ size: CGSize) {
@@ -111,8 +136,8 @@ final class YushangFloatWindow {
         win.layer.shadowOpacity = 0.5
         win.layer.shadowRadius = 10
 
-        let host = UIHostingController(rootView: FloatCanvas(
-            data: FloatPiPController.shared.currentData, yushangCompact: yushangCompactMode))
+        let host = UIHostingController(rootView: yushangMakeRootView(
+            FloatPiPController.shared.currentData))
         host.view.frame = CGRect(origin: .zero, size: size)
         host.view.backgroundColor = .clear
         host.view.isOpaque = false
@@ -123,10 +148,23 @@ final class YushangFloatWindow {
         // 整卡拖动：pan 改 window 位置；松手时保存位置
         let pan = UIPanGestureRecognizer(target: self, action: #selector(yushangPan(_:)))
         win.addGestureRecognizer(pan)
+        yushangPanGesture = pan
 
-        // 双指捏合缩放：实时改 window 尺寸（16:9），松手记忆并同步 PiP
+        // 双指捏合缩放：实时改 window 尺寸（保持比例），松手记忆并同步 PiP
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(yushangPinch(_:)))
         win.addGestureRecognizer(pinch)
+        yushangPinchGesture = pinch
+
+        // 双击：列表 ↔ 雷达放大切换（锁定状态下禁用）
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(yushangDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        win.addGestureRecognizer(doubleTap)
+
+        // 恢复记忆的锁定状态
+        if yushangLocked {
+            pan.isEnabled = false
+            pinch.isEnabled = false
+        }
 
         win.isHidden = false
         win.makeKeyAndVisible()
@@ -195,6 +233,14 @@ final class YushangFloatWindow {
         default:
             break
         }
+    }
+
+    /// 双击：列表 ↔ 雷达放大（有世界坐标才生效）
+    @objc private func yushangDoubleTap(_ g: UITapGestureRecognizer) {
+        guard FloatPiPController.shared.currentData.selfWorld?.yushangValid == true else { return }
+        yushangRadarBig.toggle()
+        yushangHost?.rootView = yushangMakeRootView(FloatPiPController.shared.currentData)
+        YushangDiag.shared.log("浮窗双击 → 雷达放大=\(yushangRadarBig)")
     }
 
     private func yushangInitialFrame(_ size: CGSize) -> CGRect {

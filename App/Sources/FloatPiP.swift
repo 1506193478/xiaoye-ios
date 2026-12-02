@@ -284,6 +284,12 @@ struct FloatCanvas: View {
     var data: FloatData
     /// 紧凑模式（小窗自动切换）：战斗只显示龙棋士一行，无战斗显示最近 3 条单行
     var yushangCompact: Bool = false
+    /// App 内浮窗专用：右上角锁钮（PiP 内不可交互，不显示）
+    var yushangLockBtn: Bool = false
+    var yushangLocked: Bool = false
+    var yushangOnLockToggle: (() -> Void)? = nil
+    /// 双击切换的雷达放大模式（App 内浮窗专用）
+    var yushangRadarBig: Bool = false
 
     private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
     private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
@@ -302,8 +308,29 @@ struct FloatCanvas: View {
                 )
             if yushangCompact {
                 yushangCompactBody
+            } else if yushangRadarBig {
+                yushangRadarBigBody
             } else {
                 yushangFullBody
+            }
+            if yushangLockBtn {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            yushangOnLockToggle?()
+                        } label: {
+                            Image(systemName: yushangLocked ? "lock.fill" : "lock.open.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(yushangLocked ? Color(red: 1.0, green: 0.8, blue: 0.25) : .white)
+                                .padding(5)
+                                .background(Circle().fill(Color.black.opacity(0.45)))
+                        }
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
+                    }
+                    Spacer()
+                }
             }
         }
     }
@@ -686,6 +713,58 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private var yushangRadarCircle: some View {
+        yushangRadarCanvas(66)
+    }
+
+    /// 雷达放大模式（App 内浮窗双击切换）：标题 + 居中大雷达
+    @ViewBuilder
+    private var yushangRadarBigBody: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(yushangAccent).frame(width: 8, height: 8)
+                Text("小野 · 雷达")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(yushangText)
+                if let row = data.yushangDoubleTagRow {
+                    Text(row.yushangDoubleTags?.joined(separator: "+") ?? "双标签")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color(red: 0.95, green: 0.45, blue: 0.15)))
+                }
+                Spacer()
+                if data.yushangRareCount > 0 {
+                    Text("稀有×\(data.yushangRareCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color(red: 0.85, green: 0.55, blue: 0.15)))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            if data.selfWorld?.yushangValid == true {
+                Spacer()
+                GeometryReader { g in
+                    yushangRadarCanvas(min(g.size.width, g.size.height) - 20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                Spacer()
+            } else {
+                Spacer()
+                Text("暂无世界坐标，等待数据…")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.white.opacity(0.4))
+                Spacer()
+            }
+        }
+    }
+
+    /// 雷达 Canvas（尺寸参数化，内容自适应）
+    @ViewBuilder
+    private func yushangRadarCanvas(_ diameter: CGFloat) -> some View {
         Canvas { ctx, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let radius = min(size.width, size.height) / 2 - 3
@@ -723,13 +802,24 @@ struct FloatCanvas: View {
                 let len = max(sqrt(dx * dx + dy * dy), 0.001)
                 let px = center.x + dx / len * f
                 let py = center.y + dy / len * f
-                let r: CGFloat = row.yushangIsRare ? 4 : 3
+                let isDouble = row.yushangDoubleTags != nil
+                let r: CGFloat = isDouble ? 5 : (row.yushangIsRare ? 4 : 3)
                 var dot = Path()
                 dot.addEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
-                ctx.fill(dot, with: .color(Self.yushangDotColor(row)))
+                ctx.fill(dot, with: .color(isDouble
+                                           ? Color(red: 1.0, green: 0.8, blue: 0.25)  // 双标签金色
+                                           : Self.yushangDotColor(row)))
+                // 双标签外圈光环
+                if isDouble {
+                    var halo = Path()
+                    let hr = r + 4
+                    halo.addEllipse(in: CGRect(x: px - hr, y: py - hr, width: hr * 2, height: hr * 2))
+                    ctx.stroke(halo, with: .color(Color(red: 1.0, green: 0.8, blue: 0.25).opacity(0.7)),
+                               lineWidth: 2)
+                }
             }
         }
-        .frame(width: 66, height: 66)
+        .frame(width: diameter, height: diameter)
         .background(Circle().fill(Color.white.opacity(0.05)))
         .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
     }
@@ -892,6 +982,30 @@ final class FloatPiPController: NSObject, ObservableObject {
         YushangFloatWindow.shared.yushangRebuild(compact: compact)
     }
 
+    // MARK: 稀有离场跟踪 + 角标
+
+    /// 上帧在场稀有（key → 名字），用未截断数据判定
+    private var yushangPrevRare: [String: String] = [:]
+
+    private func yushangTrackRareGone(_ d: FloatData) {
+        // 空列表视为数据中断，不动集合（防止未进大世界时误报）
+        guard !d.rows.isEmpty else { return }
+        let cur = Dictionary(uniqueKeysWithValues: d.rows
+            .filter { $0.yushangIsRare && $0.stale != true }
+            .map { ($0.key ?? $0.name ?? "-", $0.name ?? $0.key ?? "-") })
+        for (k, name) in yushangPrevRare where cur[k] == nil {
+            NotifyCenter.shared.notifyRareGone(name: name)
+        }
+        yushangPrevRare = cur
+    }
+
+    private func yushangUpdateBadge(_ d: FloatData) {
+        let n = d.rows.filter { $0.yushangIsRare && $0.stale != true }.count
+        DispatchQueue.main.async {
+            UIApplication.shared.applicationIconBadgeNumber = n
+        }
+    }
+
     // MARK: 数据入口（设置面板已应用变换）
 
     func update(from dict: [String: Any]) {
@@ -907,6 +1021,8 @@ final class FloatPiPController: NSObject, ObservableObject {
                                                 level: row.level,
                                                 weightPct: row.weightPct)
         }
+        yushangTrackRareGone(parsed)
+        yushangUpdateBadge(parsed)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.yushangRebuildCards()
