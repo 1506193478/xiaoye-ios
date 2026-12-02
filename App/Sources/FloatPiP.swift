@@ -406,8 +406,29 @@ struct FloatCanvas: View {
             .padding(.top, 8)
 
             if let battle = data.battle, battle.yushangActive {
-                // 战斗时只显示当前龙棋士信息（一行放全）
-                yushangCompactBattleLine(battle)
+                // 战斗中：左栏龙棋士完整信息 + 右栏附近 3 条，双栏塞满小窗
+                HStack(alignment: .top, spacing: 0) {
+                    yushangCompactBattleLine(battle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(width: 1)
+                        .padding(.vertical, 2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(data.yushangSortedRows.prefix(3).enumerated()), id: \.offset) { _, row in
+                            yushangCompactCell(row)
+                        }
+                        if data.yushangSortedRows.isEmpty {
+                            Text("无附近")
+                                .font(.system(size: 9))
+                                .foregroundColor(Color.white.opacity(0.35))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 8)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
             } else if data.rows.isEmpty {
                 Spacer()
                 Text("暂无附近数据")
@@ -416,99 +437,103 @@ struct FloatCanvas: View {
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                // 最近 3 条（稀有优先），一行一条：名字 + 体重% + 距离
-                ForEach(Array(data.yushangSortedRows.prefix(3).enumerated()), id: \.offset) { _, row in
-                    yushangCompactRow(row)
+                // 无战斗：两列网格 6 条，最小窗也能看到一半的列表
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6),
+                                    GridItem(.flexible(), spacing: 6)],
+                          spacing: 4) {
+                    ForEach(Array(data.yushangSortedRows.prefix(6).enumerated()), id: \.offset) { _, row in
+                        yushangCompactCell(row)
+                    }
                 }
-                Spacer()
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
             }
         }
     }
 
+    /// 双栏/网格通用小卡：两行（名字+Lv / 体重%+距离），稀有描边、离屏淡化
     @ViewBuilder
-    private func yushangCompactRow(_ row: FloatData.Row) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(row.rare == true ? Color(red: 0.9, green: 0.3, blue: 0.35)
-                                       : (row.stale == true ? Color.white.opacity(0.25) : yushangAccent))
-                .frame(width: 5, height: 5)
-            Text(row.name ?? row.key ?? "-")
-                .font(.system(size: 12, weight: row.yushangIsRare ? .semibold : .regular))
-                .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
-                .lineLimit(1)
-            if let lv = row.level {
-                Text("Lv.\(lv)")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.5))
+    private func yushangCompactCell(_ row: FloatData.Row) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Text(row.name ?? row.key ?? "-")
+                    .font(.system(size: 11, weight: row.yushangIsRare ? .semibold : .regular))
+                    .foregroundColor(row.stale == true ? Color.white.opacity(0.45)
+                                     : row.yushangIsRare ? Color(red: 1.0, green: 0.75, blue: 0.4)
+                                     : yushangText)
+                    .lineLimit(1)
+                if let lv = row.level {
+                    Text("Lv.\(lv)")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color.white.opacity(0.5))
+                }
             }
-            if let first = row.kindLabels?.first, !first.isEmpty {
-                Text(first)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Self.yushangMedalColor(first)))
-            }
-            Spacer()
-            if let w = row.weightPct {
-                Text("体重\(Int(w))%")
-                    .font(.system(size: 11, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
-                    .foregroundColor(row.yushangIsGiant ? Color(red: 0.95, green: 0.5, blue: 0.5)
-                                     : row.yushangIsTiny ? Color(red: 0.55, green: 0.75, blue: 1.0)
-                                     : Color.white.opacity(0.6))
-            }
-            if let d = row.distanceM {
-                Text((row.bearingArrow ?? "") + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000)))
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.4))
+            HStack(spacing: 4) {
+                if let w = row.weightPct {
+                    Text("\(Int(w))%")
+                        .font(.system(size: 9.5, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
+                        .foregroundColor(row.yushangIsGiant ? Color(red: 0.95, green: 0.5, blue: 0.5)
+                                         : row.yushangIsTiny ? Color(red: 0.55, green: 0.75, blue: 1.0)
+                                         : Color.white.opacity(0.6))
+                }
+                if let d = row.distanceM {
+                    Text((row.bearingArrow ?? "") + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000)))
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(Color.white.opacity(0.4))
+                }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 6)
+            .fill(Color.white.opacity(0.05))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(row.yushangIsRare ? Color(red: 1.0, green: 0.75, blue: 0.4).opacity(0.5)
+                              : Color.white.opacity(0.08), lineWidth: 0.8)))
     }
 
+    /// 战斗左栏：龙棋士纵排 4 行小字（名字/身高/体重/声纹+性格）
     @ViewBuilder
     private func yushangCompactBattleLine(_ b: FloatData.Battle) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(b.name ?? (b.baseConfId.map { "#\($0)" } ?? "-"))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(yushangText)
                     .lineLimit(1)
                 if let lv = b.level {
                     Text("Lv.\(lv)")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(Color.white.opacity(0.6))
                 }
-                Spacer()
             }
-            HStack(spacing: 6) {
-                if let h = b.height {
-                    Text(String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
-                        .font(.system(size: 11))
-                        .foregroundColor(Color.white.opacity(0.55))
-                }
-                if let w = b.weight {
-                    Text(String(format: "%.2fkg", w / 1000) + yushangPctSuffix(b.weightPct))
-                        .font(.system(size: 11))
-                        .foregroundColor(Color.white.opacity(0.55))
-                }
+            if let h = b.height {
+                Text("身高 " + String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
+                    .font(.system(size: 10))
+                    .foregroundColor(Color.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+            if let w = b.weight {
+                Text("体重 " + String(format: "%.2fkg", w / 1000) + yushangPctSuffix(b.weightPct))
+                    .font(.system(size: 10))
+                    .foregroundColor(Color.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+            HStack(spacing: 4) {
                 if let vt = b.voiceText {
                     Text(vt)
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
                         .lineLimit(1)
                 }
                 if let nat = b.natureName, !nat.isEmpty {
                     Text(nat)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(Color.white.opacity(0.7))
                         .lineLimit(1)
                 }
-                Spacer()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
     }
 
     /// 双标签组合横幅（体型+声纹同时满足，最高优先级：金红渐变 ⚡）
@@ -1003,11 +1028,21 @@ final class FloatPiPController: NSObject, ObservableObject {
     }
 
     private func yushangUpdateBadge(_ d: FloatData) {
+        // 进 App（回到前台）自动清零角标——只注册一次
+        if !Self.yushangBadgeHookDone {
+            Self.yushangBadgeHookDone = true
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                   object: nil, queue: .main) { _ in
+                UIApplication.shared.applicationIconBadgeNumber = 0
+            }
+        }
         let n = d.rows.filter { $0.yushangIsRare && $0.stale != true }.count
         DispatchQueue.main.async {
             UIApplication.shared.applicationIconBadgeNumber = n
         }
     }
+
+    private static var yushangBadgeHookDone = false
 
     // MARK: 数据入口（设置面板已应用变换）
 
