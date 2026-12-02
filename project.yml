@@ -11,8 +11,6 @@ targets:
     platform: iOS
     sources:
       - path: App/Sources
-      # 图标资源目录（AppIcon 1024 单尺寸）
-      - path: App/Resources/Assets.xcassets
       # Shim.js 直接放包根，WebShell 按 "Shim.js" 取
       - path: App/Resources/Shim.js
         buildPhase: resources
@@ -30,7 +28,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: 小野
-        CFBundleShortVersionString: "7.0.0"
+        CFBundleShortVersionString: "6.1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
         UIBackgroundModes:
@@ -57,7 +55,7 @@ targets:
       path: Tunnel/Info.plist
       properties:
         CFBundleDisplayName: 小野隧道
-        CFBundleShortVersionString: "7.0.0"
+        CFBundleShortVersionString: "6.1.0"
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel

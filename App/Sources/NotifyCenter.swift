@@ -14,9 +14,7 @@ extension Notification.Name {
 }
 
 /// 本地通知中心：采集完成通知 + 稀有出没通知（60 秒去重）
-/// 前台也要弹横幅（默认前台静默，靠 delegate 打开 banner）——
-/// 游戏切后台时，稀有出没提醒就是靠这条横幅做到「置顶弹窗」效果。
-final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
+final class NotifyCenter {
 
     static let shared = NotifyCenter()
 
@@ -24,20 +22,8 @@ final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
     private var yushangDedup: [String: TimeInterval] = [:]
     private let yushangDedupWindow: TimeInterval = 60
 
-    override private init() {
-        super.init()
-        UNUserNotificationCenter.current().delegate = self
-    }
-
     func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-    }
-
-    /// 前台横幅展示（iOS 14+ banner）
-    func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification,
-                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
     }
 
     /// 采集完成通知。payload 字段宽容解析（title/body 或 content/title 等）
@@ -47,30 +33,10 @@ final class NotifyCenter: NSObject, UNUserNotificationCenterDelegate {
         yushangPost(title: title, body: body)
     }
 
-    /// 稀有出没通知（H5 notifyRareSpawn），60 秒内相同 title+body 去重；
-    /// 「仅双标签通知」开启时普通稀有通知被过滤
+    /// 稀有出没通知，60 秒内相同 title+body 去重
     func notifyRare(payload: [String: Any]) {
-        if YushangFloatSettings.yushangNotifyDoubleOnly { return }
         let title = Self.yushangString(payload, keys: ["title", "name"]) ?? "稀有出没"
         let body = Self.yushangString(payload, keys: ["body", "content", "message", "desc"]) ?? "发现稀有宠物"
-        yushangPostDeduped(title: title, body: body)
-    }
-
-    /// 双标签组合通知（体型+声纹同时满足），独立去重
-    func notifyDoubleTag(name: String, tags: [String], level: Int?, weightPct: Double?) {
-        let lv = level.map { " Lv.\($0)" } ?? ""
-        let w = weightPct.map { " 体重\(Int($0))%" } ?? ""
-        let title = "⚡双标签稀有！" + tags.joined(separator: "+")
-        let body = "\(name)\(lv)\(w) 同时满足双标签，速去查看"
-        yushangPostDeduped(title: title, body: body)
-    }
-
-    /// 稀有离场通知：已在上场名单的稀有从附近列表消失
-    func notifyRareGone(name: String) {
-        yushangPostDeduped(title: "稀有已离开", body: "\(name) 已从附近消失，别再等了")
-    }
-
-    private func yushangPostDeduped(title: String, body: String) {
         let key = title + "|" + body
         let now = Date().timeIntervalSince1970
         if let last = yushangDedup[key], now - last < yushangDedupWindow {
