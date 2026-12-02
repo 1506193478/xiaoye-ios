@@ -270,9 +270,7 @@ extension WebShell: WKScriptMessageHandler {
                     .compactMap({ $0 as? UIWindowScene }).first,
                    let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
                     let vc = UIHostingController(rootView: YushangFloatSettingsView())
-                    if let top = root.yushangTopMost() {
-                        top.present(vc, animated: true)
-                    }
+                    root.yushangTopMost().present(vc, animated: true)
                 }
             }
             result = ["ok": true]
