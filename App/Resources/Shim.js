@@ -363,7 +363,7 @@
           typeof window.webkit.messageHandlers.floatData === 'undefined') return;
       var obj = yushangCollectFloatJson();
       if (obj === null) return;
-      // 诊断：战斗包字段转储（一次战斗只吐一次，定位真实性格字段号）
+      // 诊断：战斗包字段转储（随 floatData 走原生，绕过 log 过滤；去重，只吐一次）
       if (obj.battle && obj.battle.baseConfId && !window.__yushangFieldsDumped) {
         var f = (window.__yushangFields || []).slice();
         if (f.length) {
@@ -373,7 +373,7 @@
             var sig = f[fi][15] + ':' + f[fi][26] + ':' + f[fi][27];
             if (!seen[sig]) { seen[sig] = 1; uniq.push(f[fi]); }
           }
-          yushangPostLog('[ysfields] ' + JSON.stringify(uniq.slice(-4)));
+          obj.yushangFields = uniq.slice(-4);
         }
       }
       var raw = JSON.stringify(obj);

@@ -143,6 +143,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $yushangShowSettings) {
             YushangFloatSettingsView()
+                .interactiveDismissDisabled(true)
         }
     }
 
@@ -546,10 +547,8 @@ struct YushangConsoleView: View {
             YushangWebViewContainer()
                 .ignoresSafeArea()
 
+            // 原生「控制台」标题压住 H5 自己的 header，遮挡内容；已移除。
             HStack {
-                Text("控制台")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
                 Spacer()
                 Button {
                     YushangDiag.shared.log("关闭控制台")
