@@ -83,17 +83,16 @@ struct RootView: View {
     @State private var yushangShowSettings = false
     @State private var yushangBusy = false
     @State private var yushangTaps = 0
+    @StateObject private var theme = YushangTheme.shared
 
-    // 深蓝紫玻璃风
-    private let yushangBgTop = Color(red: 0.05, green: 0.06, blue: 0.13)
-    private let yushangBgBottom = Color(red: 0.09, green: 0.07, blue: 0.19)
-    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
-    private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
-    private let yushangAccent2 = Color(red: 0.6, green: 0.4, blue: 0.95)
+    private var yushangPalette: YushangPalette { theme.yushangPalette }
+    private var yushangText: Color { yushangPalette.yushangText }
+    private var yushangAccent: Color { yushangPalette.yushangAccent }
+    private var yushangAccent2: Color { yushangPalette.yushangAccent }
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [yushangBgTop, yushangBgBottom],
+            LinearGradient(colors: [yushangPalette.yushangBgTop, yushangPalette.yushangBgBottom],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
@@ -168,9 +167,9 @@ struct RootView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 18)
-                .fill(Color.white.opacity(0.06))
+                .fill(yushangPalette.yushangGlass)
                 .overlay(RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
         )
         .padding(.horizontal, 20)
     }
@@ -180,14 +179,14 @@ struct RootView: View {
         HStack {
             Text(title)
                 .font(.system(size: 15))
-                .foregroundColor(yushangText.opacity(0.75))
+                .foregroundColor(yushangPalette.yushangTextSecondary)
             Spacer()
             Circle()
-                .fill(ok ? Color.green : Color.white.opacity(0.3))
+                .fill(ok ? yushangPalette.yushangSuccess : yushangPalette.yushangLine)
                 .frame(width: 8, height: 8)
             Text(value)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(ok ? yushangText : yushangText.opacity(0.55))
+                .foregroundColor(ok ? yushangText : yushangPalette.yushangTextSecondary)
         }
     }
 
@@ -197,7 +196,7 @@ struct RootView: View {
     private func yushangSectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(yushangText.opacity(0.45))
+            .foregroundColor(yushangPalette.yushangTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 22)
             .padding(.top, 2)
@@ -219,12 +218,12 @@ struct RootView: View {
             } label: {
                 HStack {
                     if yushangBusy {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(theme.yushangIsDark ? .black : .white)
                     }
                     Text(yushangVPNActive ? "关闭 VPN" : "开启 VPN")
                         .font(.system(size: 16, weight: .semibold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(theme.yushangIsDark ? yushangPalette.yushangBgBottom : .white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(
@@ -246,9 +245,9 @@ struct RootView: View {
                     .frame(height: 48)
                     .background(
                         RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.white.opacity(0.08))
+                            .fill(yushangPalette.yushangGlass)
                             .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                     )
             }
 
@@ -260,7 +259,7 @@ struct RootView: View {
             } label: {
                 HStack {
                     Image(systemName: "gearshape.fill")
-                    Text("悬浮窗设置（高度 / 条目 / 徽标）")
+                    Text("设置（外观 / 悬浮窗 / 通知）")
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(yushangText)
@@ -268,9 +267,9 @@ struct RootView: View {
                 .frame(height: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 14)
-                        .fill(Color.white.opacity(0.05))
+                        .fill(yushangPalette.yushangGlass)
                         .overlay(RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                 )
             }
 
@@ -287,9 +286,9 @@ struct RootView: View {
                     .frame(height: 44)
                     .background(
                         RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.white.opacity(0.05))
+                            .fill(yushangPalette.yushangGlass)
                             .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                     )
             }
         }
@@ -306,7 +305,7 @@ struct RootView: View {
             HStack {
                 Text("触摸自检")
                     .font(.system(size: 14))
-                    .foregroundColor(yushangText.opacity(0.7))
+                    .foregroundColor(yushangPalette.yushangTextSecondary)
                 Spacer()
                 Text("\(yushangTaps) 次")
                     .font(.system(size: 14, weight: .bold, design: .monospaced))
@@ -316,9 +315,9 @@ struct RootView: View {
             .frame(height: 40)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.05))
+                    .fill(yushangPalette.yushangGlass)
                     .overlay(RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
             )
         }
         .padding(.horizontal, 20)
@@ -329,19 +328,19 @@ struct RootView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("错误")
                 .font(.system(size: 12, weight: .bold))
-                .foregroundColor(Color(red: 1, green: 0.45, blue: 0.45))
+                .foregroundColor(yushangPalette.yushangDanger)
             Text(text)
                 .font(.system(size: 12))
-                .foregroundColor(Color(red: 1, green: 0.75, blue: 0.75))
+                .foregroundColor(yushangPalette.yushangDanger.opacity(0.82))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color(red: 0.4, green: 0.1, blue: 0.12).opacity(0.5))
+                .fill(yushangPalette.yushangDanger.opacity(0.14))
                 .overlay(RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color(red: 1, green: 0.4, blue: 0.4).opacity(0.4), lineWidth: 1))
+                    .strokeBorder(yushangPalette.yushangDanger.opacity(0.38), lineWidth: 1))
         )
         .padding(.horizontal, 20)
     }
@@ -352,7 +351,7 @@ struct RootView: View {
             HStack {
                 Text("诊断日志")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(yushangText.opacity(0.6))
+                    .foregroundColor(yushangPalette.yushangTextSecondary)
                 Spacer()
                 Button {
                     UIPasteboard.general.string = diag.allText
@@ -367,7 +366,7 @@ struct RootView: View {
                 } label: {
                     Text("清空")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(yushangText.opacity(0.5))
+                        .foregroundColor(yushangPalette.yushangTextSecondary)
                         .padding(.leading, 10)
                 }
             }
@@ -376,7 +375,7 @@ struct RootView: View {
                     ForEach(Array(diag.lines.enumerated()), id: \.offset) { _, line in
                         Text(line)
                             .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(yushangText.opacity(0.72))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -385,9 +384,9 @@ struct RootView: View {
             .frame(height: 150)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.black.opacity(0.35))
+                    .fill(yushangPalette.yushangLogBackground)
                     .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
             )
         }
         .padding(.horizontal, 20)
@@ -541,6 +540,9 @@ struct RootView: View {
 struct YushangConsoleView: View {
     @Environment(\.dismiss) private var yushangDismiss
     @StateObject private var shell = WebShell.shared
+    @StateObject private var theme = YushangTheme.shared
+
+    private var yushangPalette: YushangPalette { theme.yushangPalette }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -556,10 +558,10 @@ struct YushangConsoleView: View {
                 } label: {
                     Text("关闭")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(yushangPalette.yushangText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.black.opacity(0.45)))
+                        .background(Capsule().fill(yushangPalette.yushangGlassStrong.opacity(0.82)))
                 }
             }
             .padding(.horizontal, 16)
@@ -573,7 +575,7 @@ struct YushangConsoleView: View {
                         .foregroundColor(.white)
                         .padding(10)
                         .frame(maxWidth: .infinity)
-                        .background(Color.red.opacity(0.65))
+                        .background(yushangPalette.yushangDanger.opacity(0.84))
                         .padding(.bottom, 40)
                 }
             }

@@ -310,8 +310,10 @@ struct FloatCanvas: View {
     /// 双击切换的雷达放大模式（App 内浮窗专用）
     var yushangRadarBig: Bool = false
 
-    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
-    private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
+    /// 悬浮窗常驻游戏之上，固定中性石墨玻璃底：深/浅系统模式下都保证数据可读、不遮挡游戏。
+    private var yushangPalette: YushangPalette { .yushangDark }
+    private var yushangText: Color { yushangPalette.yushangText }
+    private var yushangAccent: Color { yushangPalette.yushangAccent }
     /// 紧凑窗附近条目上限（战斗态 2 条避免挤压；非战斗态 6 条网格）
     private var yushangCompactNearbyMax: Int { 2 }
 
@@ -319,13 +321,13 @@ struct FloatCanvas: View {
         ZStack {
             RoundedRectangle(cornerRadius: 18)
                 .fill(
-                    LinearGradient(colors: [Color(red: 0.05, green: 0.06, blue: 0.13),
-                                            Color(red: 0.09, green: 0.08, blue: 0.2)],
+                    LinearGradient(colors: [yushangPalette.yushangBgTop,
+                                            yushangPalette.yushangBgBottom],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1)
                 )
             if yushangCompact {
                 yushangCompactBody
@@ -497,7 +499,7 @@ struct FloatCanvas: View {
                     Text("\(Int(w))%")
                         .font(.system(size: 9, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
                         .foregroundColor(row.yushangIsGiant ? Color(red: 0.95, green: 0.5, blue: 0.5)
-                                         : row.yushangIsTiny ? Color(red: 0.55, green: 0.75, blue: 1.0)
+                                         : row.yushangIsTiny ? Color(red: 0.85, green: 0.72, blue: 0.42)
                                          : Color.white.opacity(0.6))
                         .frame(minWidth: 26, alignment: .leading)
                 } else {
@@ -726,9 +728,9 @@ struct FloatCanvas: View {
     static func yushangMedalColor(_ medal: String) -> Color {
         switch medal {
         case "大块头": return Color(red: 0.85, green: 0.35, blue: 0.4)
-        case "小不点": return Color(red: 0.35, green: 0.55, blue: 0.95)
+        case "小不点": return Color(red: 0.82, green: 0.68, blue: 0.52)
         case "婉转声": return Color(red: 0.9, green: 0.65, blue: 0.25)
-        case "粗嗓门": return Color(red: 0.6, green: 0.4, blue: 0.9)
+        case "粗嗓门": return Color(red: 0.5, green: 0.42, blue: 0.62)
         default: return Color.white.opacity(0.2)
         }
     }
@@ -906,9 +908,9 @@ struct FloatCanvas: View {
     private static func yushangDotColor(_ row: FloatData.Row) -> Color {
         if row.rare == true { return Color(red: 0.9, green: 0.3, blue: 0.35) }
         if row.yushangIsGiant { return Color(red: 0.95, green: 0.5, blue: 0.5) }
-        if row.yushangIsTiny { return Color(red: 0.55, green: 0.75, blue: 1.0) }
+        if row.yushangIsTiny { return Color(red: 0.85, green: 0.72, blue: 0.42) }
         if row.stale == true { return Color.white.opacity(0.3) }
-        return Color(red: 0.45, green: 0.5, blue: 1.0)
+        return Color(red: 0.78, green: 0.76, blue: 0.72)
     }
 
     @ViewBuilder
@@ -976,7 +978,7 @@ struct FloatCanvas: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(row.yushangIsGiant || row.yushangIsTiny
                                  ? .white
-                                 : Color(red: 0.6, green: 0.85, blue: 1.0))
+                                 : Color(red: 0.78, green: 0.76, blue: 0.72))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 6)
@@ -1208,7 +1210,11 @@ final class FloatPiPController: NSObject, ObservableObject {
         // 2) 通话内容控制器：装 PiP 窗口里的活卡片（独立实例，数据由 update() 同步刷）
         let content = AVPictureInPictureVideoCallViewController()
         content.preferredContentSize = Self.yushangContentSize
-        content.view.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.14, alpha: 1)
+        content.view.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.065, green: 0.068, blue: 0.072, alpha: 1)
+                : UIColor(red: 0.965, green: 0.955, blue: 0.93, alpha: 1)
+        }
         content.view.clipsToBounds = true
         let host = UIHostingController(rootView: FloatCanvas(
             data: currentData, yushangCompact: yushangIsCompact))

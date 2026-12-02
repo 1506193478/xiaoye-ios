@@ -17,6 +17,26 @@ final class WebShell: NSObject, ObservableObject {
     private var yushangShimInjected = false
     private var yushangLastBattleLog = ""
 
+    private var yushangThemeObserver: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        yushangThemeObserver = NotificationCenter.default.addObserver(
+            forName: .yushangAppearanceChanged, object: nil, queue: .main) { [weak self] _ in
+                self?.yushangApplyTheme()
+            }
+    }
+
+    deinit {
+        if let obs = yushangThemeObserver { NotificationCenter.default.removeObserver(obs) }
+    }
+
+    /// 把当前主题写进已加载的 H5；WKUserScript 只负责首屏，切换时走这里。
+    func yushangApplyTheme() {
+        guard yushangH5Loaded, let w = yushangWebView else { return }
+        w.evaluateJavaScript(YushangTheme.shared.yushangH5ThemeScript, completionHandler: nil)
+    }
+
     // MARK: WebView 构建
 
     /// 惰性创建（必须主线程调用）
@@ -35,6 +55,11 @@ final class WebShell: NSObject, ObservableObject {
             config.userContentController.addUserScript(script)
             yushangShimInjected = true
         }
+        // 主题脚本：atDocumentEnd 注入，设置 data-ys-theme 供内联 CSS 切换深浅色
+        let themeScript = WKUserScript(source: YushangTheme.shared.yushangH5ThemeScript,
+                                       injectionTime: .atDocumentEnd,
+                                       forMainFrameOnly: true)
+        config.userContentController.addUserScript(themeScript)
         config.userContentController.add(self, name: "ysNative")
         config.userContentController.add(self, name: "floatData")
         config.userContentController.add(self, name: "log")
@@ -51,7 +76,10 @@ final class WebShell: NSObject, ObservableObject {
 
     func loadHome() {
         // 常驻页面：已加载过就不重复 reload
-        guard !yushangH5Loaded else { return }
+        guard !yushangH5Loaded else {
+            yushangApplyTheme()
+            return
+        }
         let w = ensureWebView()
         // 未展示时也给一个正常尺寸，避免 uni-app 因 0x0 视口不初始化
         if w.frame.width < 1 || w.frame.height < 1 {
@@ -111,6 +139,7 @@ extension WebShell: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         yushangH5Loaded = true
+        yushangApplyTheme()
         YushangDiag.shared.log("h5 加载完成: " + (webView.url?.lastPathComponent ?? "-"))
         // 隧道已连才由 H5 自己点开始（H5 的解析器只认自己的状态机）
         if TunnelBridge.shared.tunnelConnected {

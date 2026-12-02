@@ -22,9 +22,9 @@ enum YushangCardRenderer {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let bounds = CGRect(origin: .zero, size: size)
 
-        // 背景渐变
-        let colors = [UIColor(red: 0.05, green: 0.06, blue: 0.13, alpha: 1).cgColor,
-                      UIColor(red: 0.09, green: 0.08, blue: 0.20, alpha: 1).cgColor]
+        // 背景渐变：中性石墨（PiP 常驻游戏之上，固定深色玻璃底）
+        let colors = [UIColor(red: 0.065, green: 0.068, blue: 0.072, alpha: 1).cgColor,
+                      UIColor(red: 0.115, green: 0.113, blue: 0.11, alpha: 1).cgColor]
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                      colors: colors as CFArray,
                                      locations: [0, 1]) {
@@ -45,13 +45,13 @@ enum YushangCardRenderer {
         border.stroke()
 
         // 标题行
-        let accent = UIColor(red: 0.45, green: 0.5, blue: 1.0, alpha: 1)
+        let accent = UIColor(red: 0.85, green: 0.72, blue: 0.42, alpha: 1)
         accent.setFill()
         UIBezierPath(ovalIn: CGRect(x: 16, y: 22, width: 10, height: 10)).fill()
 
         let titleAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 17, weight: .semibold),
-            .foregroundColor: UIColor(red: 0.9, green: 0.93, blue: 1.0, alpha: 1)
+            .foregroundColor: UIColor(red: 0.94, green: 0.93, blue: 0.90, alpha: 1)
         ]
         ("小野 · 附近" as NSString).draw(at: CGPoint(x: 34, y: 17), withAttributes: titleAttr)
 
@@ -81,7 +81,7 @@ enum YushangCardRenderer {
 
         let nameAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 14, weight: .medium),
-            .foregroundColor: UIColor(red: 0.9, green: 0.93, blue: 1.0, alpha: 1)
+            .foregroundColor: UIColor(red: 0.94, green: 0.93, blue: 0.90, alpha: 1)
         ]
         let staleNameAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 14, weight: .medium),
@@ -124,7 +124,7 @@ enum YushangCardRenderer {
                                          rightEdge: right,
                                          y: y + 3,
                                          background: UIColor.white.withAlphaComponent(0.08),
-                                         foreground: UIColor(red: 0.6, green: 0.85, blue: 1.0, alpha: 1),
+                                         foreground: UIColor(red: 0.82, green: 0.68, blue: 0.52, alpha: 1),
                                          font: UIFont.systemFont(ofSize: 12, weight: .semibold))
                 right -= (w + 8)
             }

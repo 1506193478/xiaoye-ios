@@ -83,6 +83,8 @@ enum YushangFloatSettings {
 struct YushangFloatSettingsView: View {
 
     @Environment(\.dismiss) private var yushangDismiss
+    @StateObject private var theme = YushangTheme.shared
+
     @State private var yushangWeight = YushangFloatSettings.yushangShowWeight
     @State private var yushangVoice = YushangFloatSettings.yushangShowVoice
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
@@ -93,100 +95,135 @@ struct YushangFloatSettingsView: View {
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
     @State private var yushangHeight = YushangFloatSettings.yushangPipHeight
 
-    private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
-    private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
+    private var yushangPalette: YushangPalette { theme.yushangPalette }
+
+    private var yushangAppearanceBinding: Binding<YushangAppearance> {
+        Binding(
+            get: { theme.appearance },
+            set: { theme.yushangSetAppearance($0) }
+        )
+    }
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.05, green: 0.06, blue: 0.13),
-                                    Color(red: 0.09, green: 0.07, blue: 0.19)],
+            LinearGradient(colors: [yushangPalette.yushangBgTop, yushangPalette.yushangBgBottom],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("悬浮窗设置")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(yushangText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("设置")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(yushangPalette.yushangText)
+                        Text("外观 · 悬浮窗 · 通知")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
                     Spacer()
                     Button {
                         yushangDismiss()
                     } label: {
                         Text("完成")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(yushangAccent)
+                            .foregroundColor(yushangPalette.yushangText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(yushangPalette.yushangGlass)
+                                    .overlay(Capsule().strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            )
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.top, 18)
 
-                // 设置项可滚动：项多时不被 sheet 底部截断，滚动也避开下滑关闭手势误触
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("画中画窗口没有交互能力，这里改的会直接反映到悬浮窗卡片（最多 2 秒后生效）。")
-                            .font(.system(size: 12))
-                            .foregroundColor(yushangText.opacity(0.55))
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 16) {
+                        yushangCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                yushangSectionTitle("外观")
+                                Picker("外观模式", selection: yushangAppearanceBinding) {
+                                    ForEach(YushangAppearance.allCases) { item in
+                                        Text(item.yushangTitle).tag(item)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .tint(yushangPalette.yushangAccent)
 
-                        yushangToggleRow("显示体重百分比", binding: $yushangWeight)
-                        yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
-                        yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
-                        yushangToggleRow("显示雷达图", binding: $yushangRadar)
-
-                        Text("通知")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(yushangText.opacity(0.45))
-                            .padding(.top, 2)
-                        yushangToggleRow("稀有离场通知", binding: $yushangNotifyGone)
-                        yushangToggleRow("仅双标签通知（过滤普通稀有）", binding: $yushangNotifyDoubleOnly)
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("最多显示条目")
-                                .font(.system(size: 15))
-                                .foregroundColor(yushangText)
-                            yushangNumGrid
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.white.opacity(0.06))
-                            .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("悬浮窗宽度")
-                                    .font(.system(size: 15))
-                                    .foregroundColor(yushangText)
-                                Spacer()
-                                Text("\(yushangWidth) pt")
-                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(yushangAccent)
+                                Text("跟随系统会随系统深浅色自动切换；手动选择会覆盖系统设置。原生界面与控制台同步生效。")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Slider(value: Binding(
-                                get: { Double(yushangWidth) },
-                                set: { yushangWidth = Int($0.rounded()) }
-                            ), in: 100...500, step: 10)
-                            HStack {
-                                Text("悬浮窗高度")
-                                    .font(.system(size: 15))
-                                    .foregroundColor(yushangText)
-                                Spacer()
-                                Text("\(yushangHeight) pt")
-                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(yushangAccent)
-                            }
-                            Slider(value: Binding(
-                                get: { Double(yushangHeight) },
-                                set: { yushangHeight = Int($0.rounded()) }
-                            ), in: 90...400, step: 10)
-                            Text("宽高可独立调节，任意比例；画中画与 App 内浮窗共用，改动即时生效并记忆。App 内浮窗支持双指捏合整体缩放。")
-                                .font(.system(size: 12))
-                                .foregroundColor(yushangText.opacity(0.55))
                         }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.white.opacity(0.06))
-                            .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
+
+                        yushangCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                yushangSectionTitle("悬浮窗显示")
+                                yushangToggleRow("显示体重百分比", binding: $yushangWeight)
+                                yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
+                                yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
+                                yushangToggleRow("显示雷达图", binding: $yushangRadar)
+                            }
+                        }
+
+                        yushangCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                yushangSectionTitle("通知")
+                                yushangToggleRow("稀有离场通知", binding: $yushangNotifyGone)
+                                yushangToggleRow("仅双标签通知（过滤普通稀有）", binding: $yushangNotifyDoubleOnly)
+                            }
+                        }
+
+                        yushangCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                yushangSectionTitle("布局")
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("最多显示条目")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(yushangPalette.yushangText)
+                                    yushangNumGrid
+                                }
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text("悬浮窗宽度")
+                                            .font(.system(size: 15))
+                                            .foregroundColor(yushangPalette.yushangText)
+                                        Spacer()
+                                        Text("\(yushangWidth) pt")
+                                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                            .foregroundColor(yushangPalette.yushangAccent)
+                                    }
+                                    Slider(value: Binding(
+                                        get: { Double(yushangWidth) },
+                                        set: { yushangWidth = Int($0.rounded()) }
+                                    ), in: 100...500, step: 10)
+                                        .tint(yushangPalette.yushangAccent)
+
+                                    HStack {
+                                        Text("悬浮窗高度")
+                                            .font(.system(size: 15))
+                                            .foregroundColor(yushangPalette.yushangText)
+                                        Spacer()
+                                        Text("\(yushangHeight) pt")
+                                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                            .foregroundColor(yushangPalette.yushangAccent)
+                                    }
+                                    Slider(value: Binding(
+                                        get: { Double(yushangHeight) },
+                                        set: { yushangHeight = Int($0.rounded()) }
+                                    ), in: 90...400, step: 10)
+                                        .tint(yushangPalette.yushangAccent)
+
+                                    Text("宽高可独立调节；画中画与 App 内浮窗共用，改动即时生效并记忆。")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(yushangPalette.yushangTextSecondary)
+                                }
+                            }
+                        }
                     }
                     .padding(.bottom, 24)
                 }
@@ -229,6 +266,28 @@ struct YushangFloatSettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private func yushangCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            content()
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(yushangPalette.yushangGlass)
+                .overlay(RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+        )
+    }
+
+    @ViewBuilder
+    private func yushangSectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(yushangPalette.yushangTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// 叠卡选择器：1~9 每个数字一张卡，点选高亮
     @ViewBuilder
     private var yushangNumGrid: some View {
@@ -239,19 +298,20 @@ struct YushangFloatSettingsView: View {
                 } label: {
                     Text("\(n)")
                         .font(.system(size: 15, weight: .bold, design: .monospaced))
-                        .foregroundColor(n == yushangMaxRows ? .white : yushangText.opacity(0.7))
+                        .foregroundColor(n == yushangMaxRows
+                                         ? (theme.yushangIsDark ? yushangPalette.yushangBgBottom : .white)
+                                         : yushangPalette.yushangText)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
                         .background(
                             RoundedRectangle(cornerRadius: 10)
                                 .fill(n == yushangMaxRows
-                                      ? AnyShapeStyle(LinearGradient(colors: [yushangAccent, Color(red: 0.6, green: 0.4, blue: 0.95)],
-                                                                     startPoint: .top, endPoint: .bottom))
-                                      : AnyShapeStyle(Color.white.opacity(0.06)))
+                                      ? AnyShapeStyle(yushangPalette.yushangAccent)
+                                      : AnyShapeStyle(yushangPalette.yushangPanelAlt))
                                 .overlay(RoundedRectangle(cornerRadius: 10)
                                     .strokeBorder(n == yushangMaxRows
-                                                  ? Color.white.opacity(0.4)
-                                                  : Color.white.opacity(0.12),
+                                                  ? yushangPalette.yushangLine
+                                                  : yushangPalette.yushangLine.opacity(0.6),
                                                   lineWidth: 1))
                         )
                 }
@@ -265,13 +325,15 @@ struct YushangFloatSettingsView: View {
         Toggle(isOn: binding) {
             Text(title)
                 .font(.system(size: 15))
-                .foregroundColor(yushangText)
+                .foregroundColor(yushangPalette.yushangText)
         }
-        .tint(yushangAccent)
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14)
-            .fill(Color.white.opacity(0.06))
-            .overlay(RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)))
+        .tint(yushangPalette.yushangAccent)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(yushangPalette.yushangPanel)
+                .overlay(RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+        )
     }
 }
