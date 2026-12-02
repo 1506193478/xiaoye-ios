@@ -482,6 +482,25 @@ struct YushangDiagnosticLogView: View {
                                     .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                         )
                     }
+                    Button {
+                        diag.clear()
+                        yushangCopied = false
+                    } label: {
+                        HStack {
+                            Image(systemName: "trash")
+                            Text("清除日志")
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(yushangPalette.yushangDanger)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(yushangPalette.yushangPanel)
+                                .overlay(RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(yushangPalette.yushangDanger.opacity(0.4), lineWidth: 1))
+                        )
+                    }
                 }
 
                 ScrollView {
