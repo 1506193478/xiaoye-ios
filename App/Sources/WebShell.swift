@@ -264,6 +264,18 @@ extension WebShell: WKScriptMessageHandler {
         case "openNearbyFloat", "toggleNearbyFloat":
             FloatPiPController.shared.requestStart(fromUser: false)
             result = ["ok": true]
+        case "openFloatSettings":
+            DispatchQueue.main.async {
+                if let scene = UIApplication.shared.connectedScenes
+                    .compactMap({ $0 as? UIWindowScene }).first,
+                   let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
+                    let vc = UIHostingController(rootView: YushangFloatSettingsView())
+                    if let top = root.yushangTopMost() {
+                        top.present(vc, animated: true)
+                    }
+                }
+            }
+            result = ["ok": true]
         case "closeNearbyFloat", "closeSelfWindow":
             FloatPiPController.shared.stop()
             result = ["ok": true]
@@ -337,5 +349,14 @@ extension WebShell: WKScriptMessageHandler {
         }
         yushangWebView?.evaluateJavaScript("window.__ysResolve(\(id), \(jsonText))",
                                            completionHandler: nil)
+    }
+}
+
+extension UIViewController {
+    /// 沿 presented 链找最顶层 VC（present 设置面板用）
+    func yushangTopMost() -> UIViewController {
+        var top: UIViewController = self
+        while let p = top.presentedViewController { top = p }
+        return top
     }
 }

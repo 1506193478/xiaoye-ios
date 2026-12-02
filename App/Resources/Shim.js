@@ -360,40 +360,134 @@
     }, 1000);
   }
 
-  // ---------- iOS 无用 UI 隐藏（PC 工具箱残留：开始之前卡、版本对比卡） ----------
-  // H5 是 Vue SPA，元素异步挂载，用 MutationObserver 持续扫描按文本隐藏
+  // ---------- iOS 无用 UI 隐藏 + 直达按钮条 ----------
+  // H5 是 uni-app Vue SPA（PC/iOS 同源），元素异步挂载：
+  //   隐藏层：MutationObserver 持续扫描，按文本关键词藏 PC 专属卡
+  //   注入层：顶部固定按钮条（结果页 / 附近 / 设置）
   (function () {
+    // PC 专属卡关键词（命中标题或整卡文本即藏）
+    var yushangJunkTitles = [
+      '开始之前', '查看最新版本', '选择网卡', '智能检测', '游戏端口',
+      '手机模式', '开启热点', '热点名称', '手机采集', '持续模式',
+      '系统通知', '提示音', '声音', '使用教程', '常见问题', '常见疑问',
+      '免费使用声明', '打赏', '支持小野', '喝杯咖啡', '交流与研究',
+      '夸克网盘', '打开网盘', '群文件', '付费', '授权码'
+    ];
+    // FAQ 条目级 PC 关键词（弹层里逐条藏）
+    var yushangFaqJunk = [
+      'npcap', 'Npcap', 'NPCAP', '驱动', '管理员', '杀毒', '杀软', '白名单',
+      '热点', '移动数据', '网卡', '端口', '虚拟机', '电脑', 'PC'
+    ];
+
+    function yushangTextOf(el) {
+      return (el && el.textContent) ? el.textContent : '';
+    }
+
+    function yushangHitAny(t, words) {
+      for (var i = 0; i < words.length; i++) {
+        if (t.indexOf(words[i]) >= 0) return true;
+      }
+      return false;
+    }
+
     function yushangHideJunk() {
       try {
-        // 「开始之前」卡（npcap 安装提示，iOS 用不到）
+        // ① PC 专属整卡：card 标题命中 / eco-row / 底部说明区文本命中
+        document.querySelectorAll('.card, .eco-row, .footer, .note, .tips').forEach(function (el) {
+          if (el.style.display === 'none') return;
+          var t = yushangTextOf(el);
+          if (t.length > 600) return;              // 太长的容器不整卡藏
+          if (yushangHitAny(t, yushangJunkTitles)) el.style.display = 'none';
+        });
+        // card-title 命中的卡（标题文本短、精确）
         document.querySelectorAll('.card').forEach(function (el) {
-          var t = el.querySelector('.card-title');
-          if (t && t.textContent && t.textContent.indexOf('开始之前') >= 0 &&
-              el.style.display !== 'none') {
-            el.style.display = 'none';
-          }
+          if (el.style.display === 'none') return;
+          var t = yushangTextOf(el.querySelector('.card-title'));
+          if (t && yushangHitAny(t, yushangJunkTitles)) el.style.display = 'none';
         });
-        // 版本对比卡（夸克网盘「查看最新版本」，iOS 无法用 PC 网盘更新）
-        document.querySelectorAll('.eco-row').forEach(function (el) {
-          if (el.textContent && el.textContent.indexOf('查看最新版本') >= 0 &&
-              el.style.display !== 'none') {
-            el.style.display = 'none';
-          }
-        });
-        // 顶部 header 的版本号行（「v6.1.0 · PC」，iOS 版无意义）
+        // header 版本号行
         document.querySelectorAll('.app-meta').forEach(function (el) {
-          if (el.textContent && el.textContent.indexOf('· PC') >= 0 &&
-              el.style.display !== 'none') {
+          if (el.style.display !== 'none' && yushangTextOf(el).indexOf('· PC') >= 0) {
             el.style.display = 'none';
           }
+        });
+        // ② FAQ/弹层条目级过滤：仅限 FAQ 弹层内部，按条目文本藏 PC 词条目
+        var faqRoots = [];
+        document.querySelectorAll('div,uni-view').forEach(function (el) {
+          var t = yushangTextOf(el);
+          // FAQ 弹层根：文本含标题词且不算太大（整页容器排除）
+          if (t.length > 40 && t.length < 8000 &&
+              (t.indexOf('常见问题') >= 0 || t.indexOf('常见疑问') >= 0)) {
+            faqRoots.push(el);
+          }
+        });
+        faqRoots.forEach(function (root) {
+          root.querySelectorAll('div,p,li,uni-view,uni-text').forEach(function (el) {
+            if (el.style.display === 'none') return;
+            // 只处理叶子（无子元素文本）避免误藏整个弹层
+            var kids = el.children ? el.children.length : 0;
+            if (kids > 0) {
+              var kidHasText = false;
+              for (var k = 0; k < kids; k++) {
+                var kt = yushangTextOf(el.children[k]).trim();
+                if (kt.length > 0) { kidHasText = true; break; }
+              }
+              if (kidHasText) return;
+            }
+            var t = yushangTextOf(el).trim();
+            if (t.length < 4 || t.length > 220) return;
+            if (yushangHitAny(t, yushangFaqJunk)) el.style.display = 'none';
+          });
         });
       } catch (e) { /* 静默 */ }
     }
+
+    // ③ 注入直达按钮条：结果页 / 附近 / 设置
+    var yushangBar = null;
+    function yushangEnsureBar() {
+      if (yushangBar && document.body.contains(yushangBar)) return;
+      if (!document.body) return;
+      yushangBar = document.createElement('div');
+      yushangBar.id = 'yushang-quickbar';
+      yushangBar.style.cssText =
+        'position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:8px;z-index:99999;' +
+        'display:flex;gap:6px;pointer-events:auto;';
+      var links = [
+        { label: '结果页', hash: '#/pages/result/index' },
+        { label: '附近', hash: '#/pages/nearby/nearby' },
+        { label: '设置', act: function () {
+            if (window.webkit && window.webkit.messageHandlers.ysNative) {
+              window.webkit.messageHandlers.ysNative.postMessage({ id: 0, name: 'openFloatSettings', args: [] });
+            }
+          } }
+      ];
+      links.forEach(function (l) {
+        var b = document.createElement('button');
+        b.textContent = l.label;
+        b.style.cssText =
+          'background:rgba(40,44,80,0.92);color:#dde2ff;border:1px solid rgba(255,255,255,0.2);' +
+          'border-radius:14px;padding:4px 12px;font-size:12px;';
+        if (l.hash) {
+          b.onclick = function () {
+            if (location.hash !== l.hash) location.hash = l.hash;
+          };
+        } else {
+          b.onclick = l.act;
+        }
+        yushangBar.appendChild(b);
+      });
+      document.body.appendChild(yushangBar);
+    }
+
     if (typeof MutationObserver !== 'undefined') {
-      var mo = new MutationObserver(function () { yushangHideJunk(); });
+      var mo = new MutationObserver(function () {
+        yushangHideJunk();
+        yushangEnsureBar();
+      });
       function arm() {
         if (document.body) {
           yushangHideJunk();
+          yushangEnsureBar();
           mo.observe(document.body, { childList: true, subtree: true });
         } else {
           setTimeout(arm, 200);
@@ -401,7 +495,7 @@
       }
       arm();
     }
-    setInterval(yushangHideJunk, 1500);
+    setInterval(function () { yushangHideJunk(); yushangEnsureBar(); }, 1500);
   })();
 
   // ---------- 调试日志桥 ----------
