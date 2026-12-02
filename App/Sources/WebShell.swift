@@ -204,17 +204,9 @@ extension WebShell: WKScriptMessageHandler {
                     if let raw = try? JSONSerialization.data(withJSONObject: bDict, options: [.sortedKeys]),
                        let text = String(data: raw, encoding: .utf8), text != yushangLastBattleLog {
                         yushangLastBattleLog = text
-                        YushangDiag.shared.log("battle: " + text.prefix(500))
-                        // 诊断：H5 战斗包字段转储（定位真实性格字段号）
-                        if let fields = dict["yushangFields"] as? [[String: Any]],
-                           let fdata = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]),
-                           let ftext = String(data: fdata, encoding: .utf8) {
-                            YushangDiag.shared.log("ysfields: " + ftext.prefix(500))
-                        }
                     }
                 } else if yushangLastBattleLog != "none" {
                     yushangLastBattleLog = "none"
-                    YushangDiag.shared.log("battle: none")
                 }
                 FloatPiPController.shared.update(from: dict)
                 NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)

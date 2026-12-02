@@ -7,7 +7,6 @@
   'use strict';
   if (window.__yushangShimLoaded) return;
   window.__yushangShimLoaded = true;
-  window.__yushangFields = [];   // 战斗包字段转储（bundle 里 UE 解码时写入，诊断用）
 
   // 环境探测：WKWebView 中存在 webkit.messageHandlers
   var yushangHasNative =
@@ -363,19 +362,6 @@
           typeof window.webkit.messageHandlers.floatData === 'undefined') return;
       var obj = yushangCollectFloatJson();
       if (obj === null) return;
-      // 诊断：战斗包字段转储（随 floatData 走原生，绕过 log 过滤；去重，只吐一次）
-      if (obj.battle && obj.battle.baseConfId && !window.__yushangFieldsDumped) {
-        var f = (window.__yushangFields || []).slice();
-        if (f.length) {
-          window.__yushangFieldsDumped = true;
-          var seen = {}, uniq = [];
-          for (var fi = 0; fi < f.length; fi++) {
-            var sig = f[fi][15] + ':' + f[fi][26] + ':' + f[fi][27];
-            if (!seen[sig]) { seen[sig] = 1; uniq.push(f[fi]); }
-          }
-          obj.yushangFields = uniq.slice(-4);
-        }
-      }
       var raw = JSON.stringify(obj);
       if (raw === yushangLastFloatRaw) return;   // 无变化不推
       yushangLastFloatRaw = raw;
