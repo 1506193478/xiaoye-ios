@@ -15,6 +15,7 @@ final class WebShell: NSObject, ObservableObject {
 
     private var yushangWebView: WKWebView?
     private var yushangShimInjected = false
+    private var yushangLastBattleLog = ""
 
     // MARK: WebView 构建
 
@@ -186,6 +187,17 @@ extension WebShell: WKScriptMessageHandler {
         case "floatData":
             // Shim 1 秒读 localStorage 附近数据推上来
             if let dict = message.body as? [String: Any] {
+                if let battle = dict["battle"], let bDict = battle as? [String: Any] {
+                    // 诊断：战斗块字段直出（限频，battle 变化时记一次，定位野生性格缺失）
+                    if let raw = try? JSONSerialization.data(withJSONObject: bDict, options: [.sortedKeys]),
+                       let text = String(data: raw, encoding: .utf8), text != yushangLastBattleLog {
+                        yushangLastBattleLog = text
+                        YushangDiag.shared.log("battle: " + text.prefix(500))
+                    }
+                } else if yushangLastBattleLog != "none" {
+                    yushangLastBattleLog = "none"
+                    YushangDiag.shared.log("battle: none")
+                }
                 FloatPiPController.shared.update(from: dict)
                 NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
             }

@@ -312,6 +312,8 @@ struct FloatCanvas: View {
 
     private let yushangText = Color(red: 0.9, green: 0.93, blue: 1.0)
     private let yushangAccent = Color(red: 0.45, green: 0.5, blue: 1.0)
+    /// 紧凑窗附近条目上限（战斗态 2 条避免挤压；非战斗态 6 条网格）
+    private var yushangCompactNearbyMax: Int { 2 }
 
     var body: some View {
         ZStack {
@@ -425,29 +427,29 @@ struct FloatCanvas: View {
             .padding(.top, 8)
 
             if let battle = data.battle, battle.yushangActive {
-                // 战斗中：左栏龙棋士完整信息 + 右栏附近 3 条，双栏塞满小窗
-                HStack(alignment: .top, spacing: 0) {
-                    yushangCompactBattleLine(battle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Rectangle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(width: 1)
-                        .padding(.vertical, 2)
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(data.yushangSortedRows.prefix(3).enumerated()), id: \.offset) { _, row in
+                // 战斗中：上方战斗横条（单行紧凑，不再双栏挤压）+ 下方两列附近网格
+                yushangCompactBattleLine(battle)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+
+                let yushangNearby = Array(data.yushangSortedRows.prefix(yushangCompactNearbyMax))
+                if yushangNearby.isEmpty {
+                    Text("附近无精灵")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.white.opacity(0.35))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.bottom, 8)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6),
+                                        GridItem(.flexible(), spacing: 6)],
+                              spacing: 4) {
+                        ForEach(Array(yushangNearby.enumerated()), id: \.offset) { _, row in
                             yushangCompactCell(row)
                         }
-                        if data.yushangSortedRows.isEmpty {
-                            Text("无附近")
-                                .font(.system(size: 9))
-                                .foregroundColor(Color.white.opacity(0.35))
-                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 8)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
             } else if data.rows.isEmpty {
                 Spacer()
                 Text("暂无附近数据")
@@ -473,37 +475,47 @@ struct FloatCanvas: View {
     /// 双栏/网格通用小卡：两行（名字+Lv / 体重%+距离），稀有描边、离屏淡化
     @ViewBuilder
     private func yushangCompactCell(_ row: FloatData.Row) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 3) {
                 Text(row.name ?? row.key ?? "-")
-                    .font(.system(size: 11, weight: row.yushangIsRare ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: row.yushangIsRare ? .semibold : .regular))
                     .foregroundColor(row.stale == true ? Color.white.opacity(0.45)
                                      : row.yushangIsRare ? Color(red: 1.0, green: 0.75, blue: 0.4)
                                      : yushangText)
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let lv = row.level {
-                    Text("Lv.\(lv)")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    Text("Lv\(lv)")
+                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(Color.white.opacity(0.5))
+                        .layoutPriority(1)
                 }
             }
-            HStack(spacing: 4) {
+            .frame(height: 13)
+            HStack(spacing: 3) {
                 if let w = row.weightPct {
                     Text("\(Int(w))%")
-                        .font(.system(size: 9.5, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
+                        .font(.system(size: 9, weight: row.yushangIsGiant || row.yushangIsTiny ? .bold : .regular))
                         .foregroundColor(row.yushangIsGiant ? Color(red: 0.95, green: 0.5, blue: 0.5)
                                          : row.yushangIsTiny ? Color(red: 0.55, green: 0.75, blue: 1.0)
                                          : Color.white.opacity(0.6))
+                        .frame(minWidth: 26, alignment: .leading)
+                } else {
+                    Spacer().frame(minWidth: 26)
                 }
                 if let d = row.distanceM {
                     Text((row.bearingArrow ?? "") + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000)))
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(size: 8.5, design: .monospaced))
                         .foregroundColor(Color.white.opacity(0.4))
+                        .lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
+            .frame(height: 12)
         }
         .padding(.horizontal, 5)
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 6)
             .fill(Color.white.opacity(0.05))
             .overlay(RoundedRectangle(cornerRadius: 6)
@@ -511,48 +523,65 @@ struct FloatCanvas: View {
                               : Color.white.opacity(0.08), lineWidth: 0.8)))
     }
 
-    /// 战斗左栏：龙棋士纵排 4 行小字（名字/身高/体重/声纹+性格）
+    /// 紧凑战斗横条：名字+Lv+性格一行，身高/体重/声纹一行（均不换行、不挤压）
     @ViewBuilder
     private func yushangCompactBattleLine(_ b: FloatData.Battle) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text("战斗")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color(red: 0.9, green: 0.3, blue: 0.35)))
                 Text(b.name ?? (b.baseConfId.map { "#\($0)" } ?? "-"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(yushangText)
                     .lineLimit(1)
                 if let lv = b.level {
                     Text("Lv.\(lv)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundColor(Color.white.opacity(0.6))
-                }
-            }
-            if let h = b.height {
-                Text("身高 " + String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
-                    .font(.system(size: 10))
-                    .foregroundColor(Color.white.opacity(0.55))
-                    .lineLimit(1)
-            }
-            if let w = b.weight {
-                Text("体重 " + String(format: "%.2fkg", w / 1000) + yushangPctSuffix(b.weightPct))
-                    .font(.system(size: 10))
-                    .foregroundColor(Color.white.opacity(0.55))
-                    .lineLimit(1)
-            }
-            HStack(spacing: 4) {
-                if let vt = b.voiceText {
-                    Text(vt)
-                        .font(.system(size: 10))
-                        .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
-                        .lineLimit(1)
                 }
                 if let nat = b.yushangNatureText {
                     Text(nat)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.7))
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(Color(red: 1.0, green: 0.85, blue: 0.5))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
                         .lineLimit(1)
                 }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                if let h = b.height {
+                    Text(String(format: "%.2fm", h / 100) + yushangPctSuffix(b.heightPct))
+                        .font(.system(size: 9))
+                        .foregroundColor(Color.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                if let w = b.weight {
+                    Text(String(format: "%.2fkg", w / 1000) + yushangPctSuffix(b.weightPct))
+                        .font(.system(size: 9))
+                        .foregroundColor(Color.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                if let vt = b.voiceText {
+                    Text(vt)
+                        .font(.system(size: 9))
+                        .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 7)
+            .fill(Color(red: 0.9, green: 0.3, blue: 0.35).opacity(0.10))
+            .overlay(RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(Color(red: 0.9, green: 0.3, blue: 0.35).opacity(0.35), lineWidth: 0.8)))
     }
 
     /// 双标签组合横幅（体型+声纹同时满足，最高优先级：金红渐变 ⚡）
