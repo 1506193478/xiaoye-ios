@@ -349,6 +349,40 @@
         display: none !important;
       }
 
+      /* ---- 截图精修：删除首页控制台 header、附近/草系页 logo、npcap 状态卡 ---- */
+      .header { display: none !important; }
+      .page > .hd .logo, .page > .hd .hd-ava-wrap,
+      .page > .hd .hd-l > .logo, .page > .hd .hd-l > .hd-ava-wrap { display: none !important; }
+      /* 保留 toolbar/内容/dock 原位置：只删节点，不重排其它模块 */
+      .status-card, .card:has(.status-actions), .card:has(".status-err"),
+      .npcap-card, .card:has(".device-hint") { display: none !important; }
+
+      /* ---- 关闭悬浮窗：从右上移到空卡右下（图3位置），原位置留空不挤压其它模块 ---- */
+      .page { position: relative !important; }
+      .page > .hd > .hd-r { position: static !important; }
+      .page > .hd .hd-r .btn-line {
+        position: absolute !important;
+        right: 18px !important;
+        bottom: 96px !important;
+        z-index: 20 !important;
+        padding: 6px 12px !important;
+        font-size: 12px !important;
+      }
+
+      /* ---- 草系页 / 结果页内容整体下沉（图5→图6、图7）---- */
+      .page:has(.grass-progress) > .toolbar,
+      .page:has(.grass-progress) > .content,
+      .page:has(.grass-progress) > .cols,
+      .page:has(.grass-progress) > .card { margin-top: 30px !important; }
+      .page:has(.filter-toolbar) > .content,
+      .page:has(.filter-toolbar) > .cols,
+      .page:has(.filter-toolbar) > .empty,
+      .page:has(.filter-toolbar) > .card { margin-top: 24px !important; }
+      .page:has(.result-tabs) > .content,
+      .page:has(.result-tabs) > .cols,
+      .page:has(.result-tabs) > .empty,
+      .page:has(.result-tabs) > .card { margin-top: 24px !important; }
+
       /* ============================================================
          第二轮清扫：全部残留浅色底 → 双主题玻璃/半透明色块
          ============================================================ */
