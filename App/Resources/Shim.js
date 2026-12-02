@@ -380,6 +380,13 @@
             el.style.display = 'none';
           }
         });
+        // 顶部 header 的版本号行（「v6.1.0 · PC」，iOS 版无意义）
+        document.querySelectorAll('.app-meta').forEach(function (el) {
+          if (el.textContent && el.textContent.indexOf('· PC') >= 0 &&
+              el.style.display !== 'none') {
+            el.style.display = 'none';
+          }
+        });
       } catch (e) { /* 静默 */ }
     }
     if (typeof MutationObserver !== 'undefined') {

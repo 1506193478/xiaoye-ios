@@ -82,6 +82,14 @@ struct FloatData: Decodable {
             }
         }
 
+        /// 分贝文案（H5 voiceShort 同源：≥96 婉转声 / ≤-96 粗嗓门 / 0 不显示）
+        var yushangVoiceShort: String? {
+            guard let v = voice, v != 0 else { return nil }
+            if v >= 96 { return "婉转声\(Int(v))" }
+            if v <= -96 { return "粗嗓门\(Int(v))" }
+            return "\(Int(v))"
+        }
+
         /// Double 或 "98%" 式字符串都接受
         static func yushangNumber(_ c: KeyedDecodingContainer<RK>, forKey k: RK) -> Double? {
             if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
@@ -363,6 +371,19 @@ struct FloatCanvas: View {
                 .font(.system(size: 12, weight: row.yushangIsRare ? .semibold : .regular))
                 .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
                 .lineLimit(1)
+            if let lv = row.level {
+                Text("Lv.\(lv)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundColor(Color.white.opacity(0.5))
+            }
+            if let first = row.kindLabels?.first, !first.isEmpty {
+                Text(first)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Self.yushangMedalColor(first)))
+            }
             Spacer()
             if let w = row.weightPct {
                 Text("体重\(Int(w))%")
@@ -659,18 +680,37 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private func yushangRow(_ row: FloatData.Row) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             yushangDot(row)
             Text(row.name ?? row.key ?? "-")
                 .font(.system(size: 14, weight: row.yushangIsRare ? .semibold : .medium))
                 .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
                 .lineLimit(1)
+            if let lv = row.level {
+                Text("Lv.\(lv)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(Color.white.opacity(0.55))
+            }
+            yushangKindLabels(row)
             Spacer()
             yushangWeightBadge(row)
             yushangVoiceBadge(row)
             yushangDistanceLabel(row)
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 标签胶囊（大块头/小不点/婉转声/粗嗓门等，H5 medalTextOf 同源）
+    @ViewBuilder
+    private func yushangKindLabels(_ row: FloatData.Row) -> some View {
+        ForEach((row.kindLabels ?? []).prefix(3), id: \.self) { label in
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Self.yushangMedalColor(label)))
+        }
     }
 
     /// 距离/方位（H5 dk() 同源：箭头 + 方位 + 距离）
@@ -715,13 +755,26 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private func yushangVoiceBadge(_ row: FloatData.Row) -> some View {
-        if row.yushangVoiceText != nil, YushangFloatSettings.yushangShowVoice {
-            Text(row.yushangVoiceText ?? "±100dB")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+        if YushangFloatSettings.yushangShowVoice {
+            // ±100dB 优先；普通分贝值也显示（H5 voiceShort 同源）
+            if let t = row.yushangVoiceText {
+                Text(t)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Color(red: 1.0, green: 0.45, blue: 0.45))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(red: 0.9, green: 0.3, blue: 0.35).opacity(0.25)))
+            } else if let v = row.yushangVoiceShort {
+                Text(v)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(v.hasPrefix("婉转声") || v.hasPrefix("粗嗓门")
+                                     ? Color(red: 1.0, green: 0.8, blue: 0.4)
+                                     : Color.white.opacity(0.7))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+            }
         }
     }
 }
