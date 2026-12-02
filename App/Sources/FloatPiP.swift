@@ -179,11 +179,13 @@ struct FloatData: Decodable {
         var voice: Double?
         var voiceText: String?
         var natureName: String?
+        /// 性格编号（野生战斗敌方单位包下发，1~31，H5 df 表同源）
+        var nature: Int?
         var medals: [String]?
 
         enum BK: String, CodingKey {
             case baseConfId, name, level, height, heightPct, weight, weightPct, voice, voiceText
-            case natureName, medals
+            case natureName, medals, nature
         }
 
         init(from decoder: Decoder) throws {
@@ -198,6 +200,7 @@ struct FloatData: Decodable {
             voice = Self.yushangNum(c, .voice)
             voiceText = try? c.decodeIfPresent(String.self, forKey: .voiceText)
             natureName = try? c.decodeIfPresent(String.self, forKey: .natureName)
+            nature = { Self.yushangNum(c, .nature).map { Int($0) } }()
             medals = try? c.decodeIfPresent([String].self, forKey: .medals)
         }
 
@@ -211,6 +214,15 @@ struct FloatData: Decodable {
 
         /// H5 侧判据：有 baseConfId 才算战斗中
         var yushangActive: Bool { baseConfId != nil }
+
+        /// 性格显示文本：natureName 优先（龙棋士字符串），否则 nature 编号映射（野生战斗）
+        var yushangNatureText: String? {
+            if let n = natureName, !n.isEmpty { return n }
+            if let id = nature, id >= 1, id <= yushangNatureNames.count {
+                return yushangNatureNames[id - 1]
+            }
+            return nil
+        }
     }
 
     init() {}
@@ -277,6 +289,13 @@ struct YushangWorldPos: Decodable {
 
     var yushangValid: Bool { x != nil && y != nil }
 }
+
+// MARK: - 性格编号表（H5 df 同源，1~31）
+
+let yushangNatureNames = ["大胆", "固执", "调皮", "勇敢", "逞强", "稳重", "天真", "懒散",
+                          "悠闲", "坦率", "聪明", "专注", "偏执", "冷静", "理性", "警惕",
+                          "温顺", "害羞", "慎重", "焦虑", "胆小", "急躁", "开朗", "莽撞",
+                          "热情", "沉默", "忧郁", "平和", "粗心", "踏实", "平和"]
 
 // MARK: - 悬浮窗卡片视图（PiP 内容 = 活 UIView，App 内回退面板也用它）
 
@@ -526,7 +545,7 @@ struct FloatCanvas: View {
                         .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
                         .lineLimit(1)
                 }
-                if let nat = b.natureName, !nat.isEmpty {
+                if let nat = b.yushangNatureText {
                     Text(nat)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(Color.white.opacity(0.7))
@@ -641,9 +660,9 @@ struct FloatCanvas: View {
                     }
                     Spacer()
                 }
-                if b.natureName != nil || (b.medals?.isEmpty == false) {
+                if b.yushangNatureText != nil || (b.medals?.isEmpty == false) {
                     HStack(spacing: 6) {
-                        if let nat = b.natureName, !nat.isEmpty {
+                        if let nat = b.yushangNatureText {
                             Text(nat)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(Color.white.opacity(0.75))
