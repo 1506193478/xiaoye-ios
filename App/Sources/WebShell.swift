@@ -399,6 +399,7 @@ extension WebShell: WKScriptMessageHandler {
                 yushangPushParseResultIfNeeded()
             }
             result = ["ok": true, "success": true]
+        case "loadResult":
             let saved = TunnelBridge.shared.loadResult()
             if !saved.isEmpty {
                 let escaped = WebShell.yushangJSString(saved)
