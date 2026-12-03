@@ -277,7 +277,7 @@ struct YushangFloatSettingsView: View {
                                     ), in: 90...400, step: 10)
                                         .tint(yushangPalette.yushangAccent)
 
-                                    Text("宽高可独立调节；App 内浮窗可拖动、双指捏合缩放。系统画中画窗口由 iOS 统一管理，只能通过 preferredContentSize 影响其内容比例，不能像普通窗口任意拖拽改外壳；此处改动会同步到 PiP 内容尺寸。")
+                                    Text("宽高可独立调节；App 内浮窗可拖动、捏合。系统画中画会按这里的宽高比显示，原生控件已隐藏，巨魔环境下系统外壳跟随比例自由缩放。")
                                         .font(.system(size: 12))
                                         .foregroundColor(yushangPalette.yushangTextSecondary)
                                         .fixedSize(horizontal: false, vertical: true)

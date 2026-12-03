@@ -3,6 +3,9 @@ import AVFoundation
 import AVKit
 import SwiftUI
 import UIKit
+#if canImport(ObjectiveC)
+import ObjectiveC
+#endif
 
 // MARK: - 附近宠物数据（宽容解码：字段可缺、类型可错）
 
@@ -1154,6 +1157,48 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     private static let yushangMaxAttempts = 20
 
+    /// 系统 PiP 外壳缩放（巨魔）：隐藏原生播放控件后，系统按 preferredContentSize 接受自由比例。
+    /// 只读观察 + 方法交换 getter，不改 frame、不挂手势、不动采集/数据链路。
+    private enum YushangPipShell {
+        static let yushangHiddenStyle = 5
+        static let yushangAssociationKey = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        static let yushangSelector = NSSelectorFromString("_proxyControlsStyle")
+        static let yushangAdapterName = "AVPictureInPicturePlatformAdapter"
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Int
+
+        static func yushangSuppress(on pip: AVPictureInPictureController) {
+            guard let cls = NSClassFromString(yushangAdapterName),
+                  let method = class_getInstanceMethod(cls, yushangSelector),
+                  method_getNumberOfArguments(method) == 2,
+                  let ret = method_copyReturnType(method) else { return }
+            let retName = String(cString: ret)
+            free(ret)
+            guard retName == "q" else { return }
+            let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+            let hiddenStyle = yushangHiddenStyle
+            let key = yushangAssociationKey
+            let block: @convention(block) (AnyObject) -> Int = { object in
+                if objc_getAssociatedObject(object, key) != nil { return hiddenStyle }
+                return original(object, yushangSelector)
+            }
+            let replacement = imp_implementationWithBlock(block)
+            if !class_addMethod(cls, yushangSelector, replacement, method_getTypeEncoding(method)) {
+                method_setImplementation(method, replacement)
+            }
+            let adapterIvarName = "_platformAdapter"
+            guard let pipCls = object_getClass(pip),
+                  let ivar = class_getInstanceVariable(pipCls, adapterIvarName),
+                  let adapter = object_getIvar(pip, ivar) as? NSObject else { return }
+            objc_setAssociatedObject(adapter, key, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            YushangDiag.shared.log("系统 PiP 外壳：原生控件已隐藏，preferredContentSize 自由比例生效")
+        }
+    }
+
+    private func yushangApplySystemPipScalingIfAvailable(_ pip: AVPictureInPictureController) {
+        guard #available(iOS 16.0, *) else { return }
+        YushangPipShell.yushangSuppress(on: pip)
+    }
+
     /// 当前尺寸下的紧凑判定：高度 < 150pt 时切单行模式
     private var yushangIsCompact: Bool { Self.yushangContentSize.height < 150 }
 
@@ -1346,6 +1391,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         pip.requiresLinearPlayback = true
         pip.canStartPictureInPictureAutomaticallyFromInline = true
         yushangPip = pip
+        yushangApplySystemPipScalingIfAvailable(pip)
 
         yushangPossibleObs = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
             DispatchQueue.main.async {
@@ -1444,7 +1490,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
         YushangDiag.shared.log("PiP 即将出现")
         isActive = true
         fallbackActive = false
-        YushangFloatWindow.shared.yushangSetSuppressed(true)   // source 保留层级，只压暗
+        YushangFloatWindow.shared.yushangSetSuppressed(true)   // 缩为极小渲染面，保证 source 仍在屏
         yushangNotifyState()
     }
 
@@ -1452,6 +1498,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
         YushangDiag.shared.log("PiP 系统悬浮窗已出现")
         isActive = true
         fallbackActive = false
+        yushangApplySystemPipScalingIfAvailable(pictureInPictureController)
         yushangNotifyState()
     }
 

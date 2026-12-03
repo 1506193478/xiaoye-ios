@@ -25,13 +25,36 @@ final class YushangFloatWindow {
         yushangHost?.view
     }
 
-    /// PiP 活动期间压住 App 内浮窗（保留窗口层级不销毁，source 仍有效）
+    /// PiP 活动期间把 source 缩到极小渲染面，但绝不清 alpha、不移除窗口。
+    /// 参考 GlobalRefresh-PiP：source 必须保持「在屏且有渲染内容」；alpha=0 会让
+    /// 系统判定 source 已消失，切 App 时 PiP 随即被回收。保留 2 物理像素渲染面。
     func yushangSetSuppressed(_ sup: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let win = self.yushangWin else { return }
             self.yushangSuppressed = sup
-            win.alpha = sup ? 0 : 1
-            win.isUserInteractionEnabled = !sup
+            if sup {
+                let scale = win.screen.scale
+                let side = max(1, 2 / scale)
+                var f = win.frame
+                f.size = CGSize(width: side, height: side)
+                win.frame = f
+                win.alpha = 1
+                win.isHidden = false
+                win.isUserInteractionEnabled = false
+                self.yushangHost?.view.frame = CGRect(origin: .zero, size: f.size)
+                self.yushangHost?.view.setNeedsLayout()
+                self.yushangHost?.view.layoutIfNeeded()
+            } else {
+                win.alpha = 1
+                win.isHidden = false
+                win.isUserInteractionEnabled = !self.yushangLocked
+                win.frame = self.yushangInitialFrame(CGSize(width: CGFloat(YushangFloatSettings.yushangPipWidth),
+                                                              height: CGFloat(YushangFloatSettings.yushangPipHeight)))
+                let size = win.frame.size
+                self.yushangHost?.view.frame = CGRect(origin: .zero, size: size)
+                self.yushangHost?.view.setNeedsLayout()
+                self.yushangHost?.view.layoutIfNeeded()
+            }
         }
     }
 
@@ -54,7 +77,8 @@ final class YushangFloatWindow {
         }
     }
 
-    private var yushangSuppressed = false
+    /// PiP 活动期间是否压制 App 内浮窗（source 缩为极小渲染面）
+    private(set) var yushangSuppressed = false
 
     func toggle() {
         DispatchQueue.main.async { [weak self] in

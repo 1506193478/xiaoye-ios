@@ -209,7 +209,6 @@ struct RootView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: 页 2 · 附近
@@ -281,7 +280,6 @@ struct RootView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: 页 3 · 图鉴
@@ -319,7 +317,6 @@ struct RootView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: 页 4 · 结果
@@ -357,7 +354,6 @@ struct RootView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: 页 5 · 设置
@@ -421,7 +417,6 @@ struct RootView: View {
             }
             .padding(.bottom, 30)
         }
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: 通用玻璃卡 / 控制台按钮
