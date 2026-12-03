@@ -578,11 +578,11 @@ struct RootView: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        if parseResult.grassLayers.isEmpty {
+                        if parseResult.current.grassLayers.isEmpty {
                             yushangEmptyState("暂未捕获到草系徽章数据。进入试炼后，服务器下发冒险日志即可在这里查看每层进度。")
                         } else {
                             LazyVStack(spacing: 10) {
-                                ForEach(parseResult.grassLayers) { layer in
+                                ForEach(parseResult.current.grassLayers) { layer in
                                     VStack(alignment: .leading, spacing: 7) {
                                         HStack(alignment: .firstTextBaseline) {
                                             Text(layer.name)
@@ -654,20 +654,20 @@ struct RootView: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        yushangResultSection(title: "精灵盒子", icon: "shippingbox.fill", count: parseResult.boxes.count) {
-                            parseResult.boxes.prefix(6).map { item in
+                        yushangResultSection(title: "精灵盒子", icon: "shippingbox.fill", count: parseResult.current.boxes.count) {
+                            parseResult.current.boxes.prefix(6).map { item in
                                 (YushangParseResult.yushangString(item["name"]),
                                  "Lv.\(Int(YushangParseResult.yushangDouble(item["level"]))) · 盒 \(Int(YushangParseResult.yushangDouble(item["boxNumber"])))")
                             }
                         }
-                        yushangResultSection(title: "蛋仓", icon: "egg.fill", count: parseResult.eggs.count) {
-                            parseResult.eggs.prefix(6).map { item in
+                        yushangResultSection(title: "蛋仓", icon: "egg.fill", count: parseResult.current.eggs.count) {
+                            parseResult.current.eggs.prefix(6).map { item in
                                 (YushangParseResult.yushangString(item["name"]),
                                  YushangParseResult.yushangString(item["date"]))
                             }
                         }
-                        yushangResultSection(title: "炫彩色卡", icon: "square.on.circle", count: parseResult.handbooks.count) {
-                            parseResult.handbooks.prefix(6).map { item in
+                        yushangResultSection(title: "炫彩色卡", icon: "square.on.circle", count: parseResult.current.handbooks.count) {
+                            parseResult.current.handbooks.prefix(6).map { item in
                                 (YushangParseResult.yushangString(item["petName"] ?? item["name"]),
                                  YushangParseResult.yushangString(item["cardName"] ?? item["particleType"]))
                             }
