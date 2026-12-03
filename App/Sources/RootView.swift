@@ -106,7 +106,6 @@ struct RootView: View {
     @StateObject private var diag = YushangDiag.shared
     @StateObject private var theme = YushangTheme.shared
     @State private var yushangTab: YushangTab = .collect
-    @State private var yushangShowConsole = false
     @State private var yushangShowSettings = false
     @State private var yushangShowLog = false
     @State private var yushangBusy = false
@@ -118,6 +117,22 @@ struct RootView: View {
     private var yushangText: Color { yushangPalette.yushangText }
     private var yushangAccent: Color { yushangPalette.yushangAccent }
     private var yushangAccent2: Color { yushangPalette.yushangAccentSoft }
+
+    /// 外观直接绑定全局主题，手动深浅色会同步 preferredColorScheme，系统色一并刷新。
+    private var yushangAppearanceBinding: Binding<YushangAppearance> {
+        Binding(
+            get: { theme.appearance },
+            set: { theme.yushangSetAppearance($0) }
+        )
+    }
+
+    private var yushangPreferredScheme: ColorScheme? {
+        switch theme.appearance {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -151,6 +166,7 @@ struct RootView: View {
             .tint(yushangAccent)
         }
         .tint(yushangAccent)
+        .preferredColorScheme(yushangPreferredScheme)
         .onAppear {
             diag.log("RootView 出现")
             TunnelBridge.shared.start()
@@ -172,9 +188,6 @@ struct RootView: View {
                     }
                 }
             }
-        }
-        .fullScreenCover(isPresented: $yushangShowConsole) {
-            YushangConsoleView()
         }
         .sheet(isPresented: $yushangShowSettings) {
             YushangFloatSettingsView()
@@ -203,9 +216,7 @@ struct RootView: View {
 
                 yushangStatusCard()
                 yushangActions()
-                yushangTapRow()
                 if let err = status.lastErrorText { yushangErrorBox(err) }
-                yushangLogEntry()
             }
             .padding(.bottom, 30)
         }
@@ -233,14 +244,13 @@ struct RootView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "location.viewfinder")
                                 .foregroundColor(yushangAccent)
-                            Text("附近雷达 / 世界地图")
+                            Text("附近雷达")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        Text("开始采集后显示附近精灵雷达、世界坐标分布与精灵图标；PiP 小窗同步紧凑显示。")
+                        Text("开始采集后显示附近精灵雷达与精灵图标；PiP 小窗同步紧凑显示。")
                             .font(.system(size: 13))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
-                        yushangOpenConsoleButton("进入附近控制台")
                     }
                 }
                 .padding(.horizontal, 20)
@@ -307,10 +317,9 @@ struct RootView: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        Text("进入 H5 图鉴页查看本次刷新、三选一候选、三层进度与当前信息。")
+                        Text("进入 H5 图鉴页查看本次刷新、三选一候选、三层进度与当前信息。数据由采集链路自动解析。")
                             .font(.system(size: 13))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
-                        yushangOpenConsoleButton("打开图鉴解析页")
                     }
                 }
                 .padding(.horizontal, 20)
@@ -347,7 +356,6 @@ struct RootView: View {
                         Text("采集数据经 H5 解析后填入结果页；未捕获时显示返回重新获取入口。")
                             .font(.system(size: 13))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
-                        yushangOpenConsoleButton("打开结果控制台")
                     }
                 }
                 .padding(.horizontal, 20)
@@ -373,47 +381,50 @@ struct RootView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
 
-                yushangStatusCard()
-
-                VStack(spacing: 10) {
-                    Button {
-                        diag.log("点击: 悬浮窗设置")
-                        yushangShowSettings = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "gearshape.fill")
-                            Text("悬浮窗设置（外观 / 悬浮窗 / 通知）")
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .foregroundColor(yushangText)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(yushangPalette.yushangGlass))
-                        .overlay(RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                    }
-
-                    yushangOpenConsoleButton("打开控制台（H5 解析界面）")
-
-                    yushangGlassCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("诊断日志")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(yushangText)
-                                Spacer()
-                                Button("导出") { diag.yushangExportLogFile() }
-                                    .foregroundColor(yushangAccent)
-                                Button("详细") { yushangShowLog = true }
-                                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                // 外观切换（跟随系统 / 深色 / 浅色）
+                yushangGlassCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("外观")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(yushangText)
+                        Picker("外观", selection: yushangAppearanceBinding) {
+                            ForEach(YushangAppearance.allCases) { appearance in
+                                Label(appearance.yushangTitle, systemImage: appearance.yushangSymbol)
+                                    .tag(appearance)
                             }
-                            Text("完整日志请在详细日志中查看或复制；导出为 txt 文件发送。")
-                                .font(.system(size: 12))
-                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: theme.appearance) { newValue in
+                            diag.log("外观切换: \(newValue.yushangTitle)")
                         }
                     }
                 }
                 .padding(.horizontal, 20)
+
+                yushangGlassCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "doc.text.magnifyingglass")
+                                .foregroundColor(yushangAccent)
+                            Text("诊断日志")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(yushangText)
+                        }
+                        Text("导出为 txt，或在详细日志中查看、复制、清空。")
+                            .font(.system(size: 13))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                        HStack(spacing: 10) {
+                            Button("导出日志") { diag.yushangExportLogFile() }
+                                .foregroundColor(yushangAccent)
+                            Button("详细日志") { yushangShowLog = true }
+                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                        }
+                        .font(.system(size: 14, weight: .medium))
+                    }
+                }
+                .padding(.horizontal, 20)
+
+                yushangTapRow()
             }
             .padding(.bottom, 30)
         }
@@ -428,21 +439,6 @@ struct RootView: View {
             .background(RoundedRectangle(cornerRadius: 18).fill(yushangPalette.yushangGlass))
             .overlay(RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func yushangOpenConsoleButton(_ title: String) -> some View {
-        Button {
-            diag.log("点击: \(title)")
-            yushangShowConsole = true
-        } label: {
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(theme.yushangIsDark ? yushangPalette.yushangBgBottom : .white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 12).fill(yushangAccent))
-        }
     }
 
     // MARK: 状态卡
@@ -520,23 +516,6 @@ struct RootView: View {
                 )
             }
             .disabled(yushangBusy)
-
-            Button {
-                diag.log("点击: 打开控制台")
-                yushangShowConsole = true
-            } label: {
-                Text("打开控制台")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(yushangText)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(yushangPalette.yushangGlass)
-                            .overlay(RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                    )
-            }
 
             Button {
                 diag.log("点击: 悬浮窗 toggle（当前 isActive=\(FloatPiPController.shared.isActive)）")

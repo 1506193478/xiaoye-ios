@@ -98,7 +98,6 @@ struct YushangFloatSettingsView: View {
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
     @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
-    @State private var yushangWorldMap = YushangFloatSettings.yushangShowWorldMap
     @State private var yushangNotifyGone = YushangFloatSettings.yushangNotifyRareGone
     @State private var yushangNotifyDoubleOnly = YushangFloatSettings.yushangNotifyDoubleOnly
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
@@ -177,7 +176,6 @@ struct YushangFloatSettingsView: View {
                                 yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
                                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
                                 yushangToggleRow("显示雷达图", binding: $yushangRadar)
-                                yushangToggleRow("世界地图优先（PiP 紧凑地图）", binding: $yushangWorldMap)
                             }
                         }
 
@@ -307,10 +305,6 @@ struct YushangFloatSettingsView: View {
         }
         .onChange(of: yushangRadar) { v in
             YushangFloatSettings.yushangShowRadar = v
-            FloatPiPController.shared.yushangSettingsChanged()
-        }
-        .onChange(of: yushangWorldMap) { v in
-            YushangFloatSettings.yushangShowWorldMap = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
         .onChange(of: yushangNotifyGone) { v in

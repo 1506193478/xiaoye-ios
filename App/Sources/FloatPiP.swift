@@ -331,7 +331,8 @@ struct FloatCanvas: View {
 
     /// 世界地图优先：开启后侧栏/放大模式显示世界坐标分布图，关闭则回到圆形雷达。
     /// 只影响渲染，不改数据解码与刷新链路。
-    private var yushangWorldMapOn: Bool { YushangFloatSettings.yushangShowWorldMap }
+    /// PiP 只显示雷达：世界地图在小窗里显示效果差，统一关闭。
+    private var yushangWorldMapOn: Bool { false }
 
     var body: some View {
         ZStack {
@@ -396,7 +397,7 @@ struct FloatCanvas: View {
             if data.rows.isEmpty {
                 yushangEmpty
             } else if yushangHasWorldCoords,
-                      (YushangFloatSettings.yushangShowRadar || YushangFloatSettings.yushangShowWorldMap) {
+                      YushangFloatSettings.yushangShowRadar) {
                 // 地图模式：左侧列表 + 右侧紧凑图（世界坐标自适应缩放）
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 8) {
