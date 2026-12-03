@@ -56,6 +56,12 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_world_map") }
     }
 
+    /// 巨魔环境专用：尝试对系统 PiP 外壳挂拖动/捏合手势（私有 KVC，拿不到时自动降级）。
+    static var yushangEnableSystemPipShellControl: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_enable_system_pip_shell_control") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_enable_system_pip_shell_control") }
+    }
+
     /// 稀有离场通知开关（嫌频繁可关）
     static var yushangNotifyRareGone: Bool {
         get { UserDefaults.standard.object(forKey: "yushang_notify_rare_gone") as? Bool ?? true }
@@ -98,6 +104,7 @@ struct YushangFloatSettingsView: View {
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
     @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
     @State private var yushangWorldMap = YushangFloatSettings.yushangShowWorldMap
+    @State private var yushangSystemPipShell = YushangFloatSettings.yushangEnableSystemPipShellControl
     @State private var yushangNotifyGone = YushangFloatSettings.yushangNotifyRareGone
     @State private var yushangNotifyDoubleOnly = YushangFloatSettings.yushangNotifyDoubleOnly
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
@@ -177,6 +184,7 @@ struct YushangFloatSettingsView: View {
                                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
                                 yushangToggleRow("显示雷达图", binding: $yushangRadar)
                                 yushangToggleRow("世界地图优先（PiP 紧凑地图）", binding: $yushangWorldMap)
+                                yushangToggleRow("系统 PiP 外壳可调整（巨魔）", binding: $yushangSystemPipShell)
                             }
                         }
 
@@ -310,6 +318,10 @@ struct YushangFloatSettingsView: View {
         }
         .onChange(of: yushangWorldMap) { v in
             YushangFloatSettings.yushangShowWorldMap = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangSystemPipShell) { v in
+            YushangFloatSettings.yushangEnableSystemPipShellControl = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
         .onChange(of: yushangNotifyGone) { v in

@@ -1,4 +1,5 @@
 import Foundation
+import ObjectiveC
 import AVFoundation
 import AVKit
 import SwiftUI
@@ -1143,6 +1144,11 @@ final class FloatPiPController: NSObject, ObservableObject {
     private var yushangContentController: AVPictureInPictureVideoCallViewController?
     private var yushangHosting: UIHostingController<FloatCanvas>?
     private var yushangPip: AVPictureInPictureController?
+    /// 巨魔环境用：系统 PiP 外壳私有视图（KVC 探测，失败则保持公开 API 路径）
+    private var yushangPipBackingView: UIView?
+    private var yushangPipPan: UIPanGestureRecognizer?
+    private var yushangPipPinch: UIPinchGestureRecognizer?
+    private var yushangPipShellFrame: CGRect = .zero
     private var yushangPossibleObs: NSKeyValueObservation?
     private var yushangStartWork: DispatchWorkItem?
     private var yushangWatchdog: DispatchWorkItem?
@@ -1237,11 +1243,134 @@ final class FloatPiPController: NSObject, ObservableObject {
             self.yushangHosting?.view.layoutIfNeeded()
             self.yushangContentController?.preferredContentSize = size
             self.yushangSourceView?.frame = CGRect(origin: .zero, size: size)
+            self.yushangApplySystemPipShellSize(size)
             if self.isActive {
                 YushangDiag.shared.log("PiP 尺寸已更新 \(Int(size.width))x\(Int(size.height)) compact=\(self.yushangIsCompact)")
             }
             // App 内浮窗同步（存在即调，PiP 模式下它未显示时内部直接忽略）
             YushangFloatWindow.shared.yushangApplySize(size)
+        }
+    }
+
+    // MARK: 系统 PiP 外壳调整（巨魔环境，私有 KVC；不可用则公开 API 降级）
+
+    /// 从 AVPictureInPictureController 的私有视图层级里找可改 frame 的外壳 view。
+    /// 这个链路不用于上架包；拿不到时静默降级，PiP 显示/数据刷新完全不受影响。
+    private func yushangAttachSystemPipShellGesturesIfPossible() {
+        guard YushangFloatSettings.yushangEnableSystemPipShellControl else { return }
+        guard yushangPipPan == nil, let pip = yushangPip else { return }
+        guard let view = Self.yushangFindPipBackingView(in: pip) else {
+            YushangDiag.shared.log("系统 PiP 外壳未探测到，保持公开尺寸链路")
+            return
+        }
+        yushangPipBackingView = view
+        yushangPipShellFrame = view.frame
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(yushangSystemPipPan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+        yushangPipPan = pan
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(yushangSystemPipPinch(_:)))
+        view.addGestureRecognizer(pinch)
+        yushangPipPinch = pinch
+        YushangDiag.shared.log("系统 PiP 外壳手势已挂载")
+    }
+
+    /// 探测路径：控制器私有 KVC → 所有 UIWindow 子树找画中画容器视图。
+    private static func yushangFindPipBackingView(in pip: AVPictureInPictureController) -> UIView? {
+        let pipKeys = ["_pipView", "_backingView", "_contentView", "view", "_viewController.view"]
+        for key in pipKeys {
+            if let v = pip.value(forKey: key) as? UIView { return v }
+        }
+        let containerKeys = ["_pipContentView", "PIPView", "pictureInPictureView", "_pipContainerView", "contentView"]
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        for win in windows {
+            for key in containerKeys {
+                if let v = win.value(forKey: key) as? UIView { return v }
+            }
+            if let found = yushangDeepFindPipView(in: win, depth: 0) { return found }
+        }
+        return nil
+    }
+
+    private static func yushangDeepFindPipView(in root: UIView, depth: Int) -> UIView? {
+        if depth > 8 { return nil }
+        let name = NSStringFromClass(type(of: root))
+        if name.localizedCaseInsensitiveContains("pip") && root.frame.width < UIScreen.main.bounds.width {
+            return root
+        }
+        for sub in root.subviews.reversed() {
+            if let found = yushangDeepFindPipView(in: sub, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+
+    private func yushangDetachSystemPipShellGestures() {
+        if let pan = yushangPipPan { yushangPipBackingView?.removeGestureRecognizer(pan) }
+        if let pinch = yushangPipPinch { yushangPipBackingView?.removeGestureRecognizer(pinch) }
+        yushangPipPan = nil
+        yushangPipPinch = nil
+        yushangPipBackingView = nil
+    }
+
+    private func yushangApplySystemPipShellSize(_ size: CGSize) {
+        guard YushangFloatSettings.yushangEnableSystemPipShellControl,
+              let view = yushangPipBackingView else { return }
+        var f = view.frame
+        f.size = size
+        view.frame = f
+        yushangPipShellFrame = f
+    }
+
+    @objc private func yushangSystemPipPan(_ g: UIPanGestureRecognizer) {
+        guard YushangFloatSettings.yushangEnableSystemPipShellControl,
+              let view = yushangPipBackingView else { return }
+        switch g.state {
+        case .began:
+            yushangPipShellFrame = view.frame
+        case .changed:
+            let t = g.translation(in: view.superview)
+            view.frame = yushangPipShellFrame.offsetBy(dx: t.x, dy: t.y)
+        case .ended, .cancelled:
+            let f = view.frame
+            yushangPipShellFrame = f
+            UserDefaults.standard.set(Int(f.origin.x), forKey: "yushang_pip_shell_x")
+            UserDefaults.standard.set(Int(f.origin.y), forKey: "yushang_pip_shell_y")
+            YushangDiag.shared.log("系统 PiP 外壳拖动 → \(Int(f.origin.x)),\(Int(f.origin.y))")
+        default:
+            break
+        }
+    }
+
+    @objc private func yushangSystemPipPinch(_ g: UIPinchGestureRecognizer) {
+        guard YushangFloatSettings.yushangEnableSystemPipShellControl,
+              let view = yushangPipBackingView else { return }
+        switch g.state {
+        case .began:
+            yushangPipShellFrame = view.frame
+        case .changed:
+            var f = yushangPipShellFrame
+            let w = max(100, min(600, f.width * g.scale))
+            let h = max(90, min(500, f.height * g.scale))
+            let cx = f.midX, cy = f.midY
+            f.size = CGSize(width: w, height: h)
+            f.origin = CGPoint(x: cx - w / 2, y: cy - h / 2)
+            view.frame = f
+        case .ended, .cancelled:
+            let f = view.frame
+            yushangPipShellFrame = f
+            let w = Int(f.width.rounded())
+            let h = Int(f.height.rounded())
+            YushangFloatSettings.yushangPipWidth = w
+            YushangFloatSettings.yushangPipHeight = h
+            yushangContentController?.preferredContentSize = CGSize(width: w, height: h)
+            YushangDiag.shared.log("系统 PiP 外壳缩放 → \(w)x\(h)")
+        default:
+            break
         }
     }
 
@@ -1335,6 +1464,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         host.didMove(toParent: content)
         yushangContentController = content
         yushangHosting = host
+        yushangAttachSystemPipShellGesturesIfPossible()
 
         // 3) 内容源 + 控制器
         let source2 = AVPictureInPictureController.ContentSource(
@@ -1453,6 +1583,8 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
         isActive = true
         fallbackActive = false
         yushangNotifyState()
+        yushangAttachSystemPipShellGesturesIfPossible()
+        yushangApplySystemPipShellSize(Self.yushangContentSize)
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
@@ -1471,6 +1603,7 @@ extension FloatPiPController: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         YushangDiag.shared.log("PiP 已关闭")
+        yushangDetachSystemPipShellGestures()
         YushangFloatWindow.shared.yushangSetSuppressed(false)
         if yushangStarted {
             // 用户从 PiP 窗口点了关闭：回退到 App 内浮窗继续显示
