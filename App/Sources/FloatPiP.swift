@@ -118,22 +118,27 @@ struct FloatData: Decodable {
             return [s, v]
         }
 
-        /// 最小悬浮窗用：双牌缩写（大块头+婉转声→大婉；小不点+粗嗓门→小粗）
+        /// 最小悬浮窗用：极短标签（大/小/婉/粗；双牌组合「大婉/大粗/小婉/小粗」）
         var yushangRareBadgeText: String? {
-            if let s = yushangSizeTag, let v = yushangVoiceTag {
-                let a = s == "大块头" ? "大" : "小"
-                let b = v == "婉转声" ? "婉" : "粗"
-                return a + b
+            let sizeShort = yushangSizeTag == "大块头" ? "大" : (yushangSizeTag == "小不点" ? "小" : nil)
+            let voiceShort = yushangVoiceTag == "婉转声" ? "婉" : (yushangVoiceTag == "粗嗓门" ? "粗" : nil)
+            if let s = sizeShort, let v = voiceShort { return s + v }
+            if let s = sizeShort { return s }
+            if let v = voiceShort { return v }
+            // 仅 ±100dB 标记、没有词条名时，按符号给单字
+            if let t = yushangVoiceText {
+                if t.contains("-") { return "粗" }
+                if t.contains("+") { return "婉" }
+                return "±"
             }
-            if let s = yushangSizeTag { return s }
-            if let v = yushangVoiceTag { return v }
-            if let t = yushangVoiceText { return t }
             return nil
         }
 
-        /// 最小悬浮窗用：分贝/体重补充值（优先分贝，其次体重）
+        /// 最小悬浮窗用：分贝/体重补充值（正数带 + 号，如 +100dB）
         var yushangRareBadgeValue: String? {
-            if let v = voice, v != 0 { return "\(Int(v))dB" }
+            if let v = voice, v != 0 {
+                return v > 0 ? "+\(Int(v))dB" : "\(Int(v))dB"
+            }
             if let w = weightPct { return "\(Int(w))%" }
             return nil
         }
@@ -538,23 +543,6 @@ struct FloatCanvas: View {
                                      : yushangText)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let badge = row.yushangRareBadgeText {
-                    HStack(spacing: 2) {
-                        Text(badge)
-                        if let value = row.yushangRareBadgeValue {
-                            Text(value)
-                                .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.88))
-                        }
-                    }
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Self.yushangMedalColor(row.yushangSizeTag ?? row.yushangVoiceTag ?? badge)))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-                }
                 if let lv = row.level {
                     Text("Lv\(lv)")
                         .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
@@ -573,6 +561,23 @@ struct FloatCanvas: View {
                         .frame(minWidth: 26, alignment: .leading)
                 } else {
                     Spacer().frame(minWidth: 26)
+                }
+                if let badge = row.yushangRareBadgeText {
+                    HStack(spacing: 2) {
+                        Text(badge)
+                        if let value = row.yushangRareBadgeValue {
+                            Text(value)
+                                .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                    }
+                    .font(.system(size: 7.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 2.5)
+                    .padding(.vertical, 0.5)
+                    .background(Capsule().fill(Self.yushangMedalColor(row.yushangSizeTag ?? row.yushangVoiceTag ?? badge)))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
                 }
                 if let d = row.distanceM {
                     Text((row.bearingArrow ?? "") + (d < 1000 ? "\(Int(d))m" : String(format: "%.1fkm", d / 1000)))
