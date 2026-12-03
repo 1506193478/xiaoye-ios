@@ -1161,36 +1161,40 @@ final class FloatPiPController: NSObject, ObservableObject {
     /// 只读观察 + 方法交换 getter，不改 frame、不挂手势、不动采集/数据链路。
     private enum YushangPipShell {
         static let yushangHiddenStyle = 5
-        static let yushangAssociationKey = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        static var yushangAssociationKey: UInt8 = 0
+        static var yushangInstalled = false
         static let yushangSelector = NSSelectorFromString("_proxyControlsStyle")
         static let yushangAdapterName = "AVPictureInPicturePlatformAdapter"
         typealias Getter = @convention(c) (AnyObject, Selector) -> Int
 
         static func yushangSuppress(on pip: AVPictureInPictureController) {
-            guard let cls = NSClassFromString(yushangAdapterName),
-                  let method = class_getInstanceMethod(cls, yushangSelector),
-                  method_getNumberOfArguments(method) == 2 else { return }
-            let yushangRetType = method_copyReturnType(method)
-            guard yushangRetType != nil else { return }
-            let yushangRetName = String(cString: yushangRetType!)
-            free(yushangRetType)
-            guard yushangRetName == "q" else { return }
-            let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
-            let hiddenStyle = yushangHiddenStyle
-            let key = yushangAssociationKey
-            let block: @convention(block) (AnyObject) -> Int = { object in
-                if objc_getAssociatedObject(object, key) != nil { return hiddenStyle }
-                return original(object, yushangSelector)
+            guard let yushangAdapterClass = NSClassFromString(yushangAdapterName) else { return }
+            if !yushangInstalled {
+                guard let yushangMethod = class_getInstanceMethod(yushangAdapterClass, yushangSelector),
+                      method_getNumberOfArguments(yushangMethod) == 2 else { return }
+                // 对齐参考项目已验证写法：method_copyReturnType 为非可选，defer 释放
+                let yushangReturnType = method_copyReturnType(yushangMethod)
+                defer { free(yushangReturnType) }
+                guard String(cString: yushangReturnType) == "q" else { return }
+                let yushangOriginal = unsafeBitCast(method_getImplementation(yushangMethod), to: Getter.self)
+                let yushangStyle = yushangHiddenStyle
+                let yushangBlock: @convention(block) (AnyObject) -> Int = { yushangObject in
+                    guard let yushangTarget = yushangObject as? NSObject else {
+                        return yushangOriginal(yushangObject, yushangSelector)
+                    }
+                    if objc_getAssociatedObject(yushangTarget, &yushangAssociationKey) != nil { return yushangStyle }
+                    return yushangOriginal(yushangObject, yushangSelector)
+                }
+                let yushangReplacement = imp_implementationWithBlock(yushangBlock)
+                if !class_addMethod(yushangAdapterClass, yushangSelector, yushangReplacement, method_getTypeEncoding(yushangMethod)) {
+                    method_setImplementation(yushangMethod, yushangReplacement)
+                }
+                yushangInstalled = true
             }
-            let replacement = imp_implementationWithBlock(block)
-            if !class_addMethod(cls, yushangSelector, replacement, method_getTypeEncoding(method)) {
-                method_setImplementation(method, replacement)
-            }
-            let adapterIvarName = "_platformAdapter"
-            guard let pipCls = object_getClass(pip),
-                  let ivar = class_getInstanceVariable(pipCls, adapterIvarName),
-                  let adapter = object_getIvar(pip, ivar) as? NSObject else { return }
-            objc_setAssociatedObject(adapter, key, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            guard let yushangPipClass = object_getClass(pip),
+                  let yushangIvar = class_getInstanceVariable(yushangPipClass, "_platformAdapter"),
+                  let yushangAdapter = object_getIvar(pip, yushangIvar) as? NSObject else { return }
+            objc_setAssociatedObject(yushangAdapter, &yushangAssociationKey, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             YushangDiag.shared.log("系统 PiP 外壳：原生控件已隐藏，preferredContentSize 自由比例生效")
         }
     }
