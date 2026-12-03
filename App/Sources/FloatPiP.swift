@@ -29,12 +29,13 @@ struct FloatData: Decodable {
         var bearingArrow: String?
         var bearingLabel: String?
         var world: YushangWorldPos?
+        var rel: YushangWorldPos?
 
         enum RK: String, CodingKey {
             case key, name, cfgId, level, weightPct, heightPct, voice, voice100, voice100Sign
             case voice100Label, stale, rare, kindLabels, distanceM
             case bearing
-            case world
+            case world, rel
         }
 
         struct Bearing: Decodable {
@@ -63,6 +64,7 @@ struct FloatData: Decodable {
                 bearingLabel = b.label
             }
             world = try? c.decodeIfPresent(YushangWorldPos.self, forKey: .world)
+            rel = try? c.decodeIfPresent(YushangWorldPos.self, forKey: .rel)
         }
 
         /// H5 判据同源：weightPct>=98 大块头，<=2 小不点
@@ -1225,9 +1227,12 @@ final class FloatPiPController: NSObject, ObservableObject {
     private func yushangTrackRareGone(_ d: FloatData) {
         // 空列表视为数据中断，不动集合（防止未进大世界时误报）
         guard !d.rows.isEmpty else { return }
-        let cur = Dictionary(uniqueKeysWithValues: d.rows
-            .filter { $0.yushangIsRare && $0.stale != true }
-            .map { ($0.key ?? $0.name ?? "-", $0.name ?? $0.key ?? "-") })
+        var cur: [String: String] = [:]
+        for row in d.rows where row.yushangIsRare && row.stale != true {
+            let fallback = "unknown-\(row.cfgId ?? 0)-\(cur.count)"
+            let key = row.key ?? row.name ?? fallback
+            cur[key] = row.name ?? row.key ?? "-"
+        }
         for (k, name) in yushangPrevRare where cur[k] == nil {
             // 稀有离场通知可关（设置面板开关）
             if YushangFloatSettings.yushangNotifyRareGone {

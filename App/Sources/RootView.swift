@@ -2,6 +2,94 @@
 import UIKit
 import NetworkExtension
 
+// MARK: - 解析结果快照（结果页 / 试炼页）
+
+struct YushangParseResult: Equatable {
+    struct GrassLayer: Identifiable, Equatable {
+        var id: String { logId }
+        var logId: String
+        var name: String
+        var tier: String
+        var total: Int
+        var clearedCount: Int
+        var chapterNames: [String]
+        var milestoneTexts: [String]
+    }
+
+    var boxes: [[String: Any]]
+    var eggs: [[String: Any]]
+    var handbooks: [[String: Any]]
+    var grassLayers: [GrassLayer]
+
+    init(boxes: [[String: Any]] = [],
+         eggs: [[String: Any]] = [],
+         handbooks: [[String: Any]] = [],
+         grassTrial: [String: Any]? = nil) {
+        self.boxes = boxes
+        self.eggs = eggs
+        self.handbooks = handbooks
+        self.grassLayers = Self.yushangLayers(grassTrial)
+    }
+
+    static func == (lhs: YushangParseResult, rhs: YushangParseResult) -> Bool {
+        lhs.boxes.map { YushangParseResult.yushangFingerprint($0) } == rhs.boxes.map { YushangParseResult.yushangFingerprint($0) } &&
+        lhs.eggs.map { YushangParseResult.yushangFingerprint($0) } == rhs.eggs.map { YushangParseResult.yushangFingerprint($0) } &&
+        lhs.handbooks.map { YushangParseResult.yushangFingerprint($0) } == rhs.handbooks.map { YushangParseResult.yushangFingerprint($0) } &&
+        lhs.grassLayers == rhs.grassLayers
+    }
+
+    private static func yushangLayers(_ trial: [String: Any]?) -> [GrassLayer] {
+        guard let trial,
+              let layers = trial["layers"] as? [[String: Any]] else { return [] }
+        return layers.enumerated().compactMap { index, item in
+            let logId = Self.yushangString(item["log_id"] ?? item["id"])
+            let chapters = (item["chapters"] as? [[String: Any]]) ?? []
+            let milestones = (item["milestones"] as? [[String: Any]]) ?? []
+            return GrassLayer(
+                logId: logId.isEmpty ? "layer-\(index + 1)" : logId,
+                name: Self.yushangString(item["name"]).isEmpty ? "第 \(index + 1) 层" : Self.yushangString(item["name"]),
+                tier: Self.yushangString(item["tier"]),
+                total: Int(Self.yushangDouble(item["total"])),
+                clearedCount: (item["cleared"] as? [Any])?.count ?? Int(Self.yushangDouble(item["cleared_count"])),
+                chapterNames: chapters.compactMap { Self.yushangString($0["name"]) }.filter { !$0.isEmpty },
+                milestoneTexts: milestones.compactMap { milestone in
+                    let state = Self.yushangString(milestone["state"])
+                    let reward = Self.yushangString(milestone["reward_item_id"])
+                    let unlock = Self.yushangString(milestone["unlock_num"])
+                    if !state.isEmpty { return "解锁 \(unlock) · \(state)" }
+                    if !reward.isEmpty { return "奖励 \(reward)" }
+                    return nil
+                }
+            )
+        }
+    }
+
+    static func yushangString(_ value: Any?) -> String {
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber { return number.stringValue }
+        return ""
+    }
+
+    static func yushangDouble(_ value: Any?) -> Double {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text) ?? 0 }
+        return 0
+    }
+
+    private static func yushangFingerprint(_ dict: [String: Any]) -> String {
+        let keys = dict.keys.sorted()
+        return keys.compactMap { key in
+            guard let value = dict[key] else { return nil }
+            return "\(key)=\(String(describing: value))"
+        }.joined(separator: "|")
+    }
+}
+
+final class YushangParseResultStore: ObservableObject {
+    static let shared = YushangParseResultStore()
+    @Published var current = YushangParseResult()
+}
+
 // MARK: - 状态模型
 
 /// NETunnelProviderManager 必须持有引用：状态通知里要读它的 connection
@@ -82,7 +170,7 @@ enum YushangTab: String, CaseIterable, Identifiable {
         switch self {
         case .collect: return "采集"
         case .nearby: return "附近"
-        case .codex: return "图鉴"
+        case .codex: return "试炼"
         case .result: return "结果"
         case .settings: return "设置"
         }
@@ -105,6 +193,7 @@ struct RootView: View {
     @StateObject private var status = YushangStatusModel()
     @StateObject private var diag = YushangDiag.shared
     @StateObject private var theme = YushangTheme.shared
+    @StateObject private var parseResult = YushangParseResultStore.shared
     @State private var yushangTab: YushangTab = .collect
     @State private var yushangShowSettings = false
     @State private var yushangShowLog = false
@@ -154,7 +243,7 @@ struct RootView: View {
                     .tabItem { Label("附近", systemImage: "location.viewfinder") }
                     .tag(YushangTab.nearby)
                 yushangCodexPage
-                    .tabItem { Label("图鉴", systemImage: "leaf.fill") }
+                    .tabItem { Label(YushangTab.codex.yushangTitle, systemImage: YushangTab.codex.yushangIcon) }
                     .tag(YushangTab.codex)
                 yushangResultPage
                     .tabItem { Label("结果", systemImage: "square.grid.2x2.fill") }
@@ -222,7 +311,7 @@ struct RootView: View {
         }
     }
 
-    // MARK: 页 2 · 附近
+            // MARK: 页 2 · 附近
 
     private var yushangNearbyPage: some View {
         ScrollView {
@@ -244,44 +333,46 @@ struct RootView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "location.viewfinder")
                                 .foregroundColor(yushangAccent)
-                            Text("附近雷达")
+                            Text("实时雷达")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(yushangText)
+                            Spacer()
+                            Text(status.capturing ? "LIVE" : "待机")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(status.capturing ? yushangPalette.yushangSuccess : yushangPalette.yushangTextSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(status.capturing ? yushangPalette.yushangSuccess.opacity(0.14) : yushangPalette.yushangPanelAlt))
                         }
-                        Text("开始采集后显示附近精灵雷达与精灵图标；PiP 小窗同步紧凑显示。")
-                            .font(.system(size: 13))
-                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                        yushangNearbyRadar()
+                        HStack(spacing: 8) {
+                            yushangRadarStat("场内", "\(status.floatData.rows.count)")
+                            yushangRadarStat("稀有", "\(status.floatData.yushangRareCount)")
+                            yushangRadarStat("坐标", status.floatData.selfWorld == nil ? "近似" : "精准")
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
 
                 yushangGlassCard {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("附近条目（PiP 同步）")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(yushangText)
-                        let rows = Array(status.floatData.yushangSortedRows.prefix(6))
-                        if rows.isEmpty {
-                            Text("暂无数据，去采集页开启 VPN 并开始获取后自动显示。")
-                                .font(.system(size: 13))
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("附近条目")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(yushangText)
+                            Spacer()
+                            Text("自动同步 PiP")
+                                .font(.system(size: 11))
                                 .foregroundColor(yushangPalette.yushangTextSecondary)
+                        }
+                        let rows = status.floatData.yushangSortedRows
+                        if rows.isEmpty {
+                            yushangEmptyState("暂无数据，去采集页开启 VPN 并开始获取后自动显示。")
                         } else {
-                            ForEach(rows, id: \.key) { row in
-                                HStack {
-                                    Circle()
-                                        .fill(row.yushangIsRare ? yushangPalette.yushangDanger : yushangAccent)
-                                        .frame(width: 8, height: 8)
-                                    Text(row.name ?? "未知精灵")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(yushangText)
-                                    Spacer()
-                                    if let d = row.distanceM {
-                                        Text("\(Int(d))m")
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundColor(yushangPalette.yushangTextSecondary)
-                                    }
+                            LazyVStack(spacing: 8) {
+                                ForEach(rows, id: \.key) { row in
+                                    yushangNearbyRow(row)
                                 }
-                                .padding(.vertical, 3)
                             }
                         }
                     }
@@ -292,16 +383,186 @@ struct RootView: View {
         }
     }
 
-    // MARK: 页 3 · 图鉴
+    private func yushangNearbyRadar() -> some View {
+        let rows = status.floatData.yushangSortedRows
+        return GeometryReader { geo in
+            let size = min(geo.size.width, 260)
+            ZStack {
+                Circle()
+                    .fill(yushangPalette.yushangPanelAlt.opacity(0.8))
+                    .frame(width: size, height: size)
+                ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { scale in
+                    Circle()
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1)
+                        .frame(width: size * scale, height: size * scale)
+                }
+                Path { path in
+                    path.move(to: CGPoint(x: size / 2, y: 8))
+                    path.addLine(to: CGPoint(x: size / 2, y: size - 8))
+                    path.move(to: CGPoint(x: 8, y: size / 2))
+                    path.addLine(to: CGPoint(x: size - 8, y: size / 2))
+                }
+                .stroke(yushangPalette.yushangLine, lineWidth: 1)
+                ForEach(Array(rows.prefix(24).enumerated()), id: \.offset) { _, row in
+                    let point = yushangRadarPoint(row, size: size)
+                    Circle()
+                        .fill(row.yushangIsRare ? yushangPalette.yushangDanger : yushangAccent)
+                        .frame(width: row.yushangIsRare ? 10 : 7, height: row.yushangIsRare ? 10 : 7)
+                        .position(point)
+                        .overlay(
+                            Circle()
+                                .stroke(yushangPalette.yushangText.opacity(0.5), lineWidth: 1)
+                                .frame(width: row.yushangIsRare ? 16 : 11, height: row.yushangIsRare ? 16 : 11)
+                                .position(point)
+                        )
+                }
+                Circle()
+                    .fill(yushangAccent)
+                    .frame(width: 9, height: 9)
+                    .position(x: size / 2, y: size / 2)
+                if status.capturing {
+                    Circle()
+                        .stroke(yushangAccent.opacity(0.65), lineWidth: 2)
+                        .frame(width: 20, height: 20)
+                        .position(x: size / 2, y: size / 2)
+                        .scaleEffect(status.capturing ? 1.25 : 1)
+                        .animation(Animation.easeInOut(duration: 1).repeatForever(autoreverses: true), value: status.capturing)
+                }
+            }
+            .frame(width: size, height: size)
+            .frame(maxWidth: .infinity, minHeight: size)
+        }
+    }
+
+    private func yushangRadarPoint(_ row: FloatData.Row, size: CGFloat) -> CGPoint {
+        let center = size / 2
+        let radius = max(size / 2 - 16, 10)
+        if let world = row.world, let selfWorld = status.floatData.selfWorld,
+           let wx = world.x, let wy = world.y, let sx = selfWorld.x, let sy = selfWorld.y {
+            let dx = wx - sx
+            let dy = wy - sy
+            let maxAbs = max(abs(dx), abs(dy), 1)
+            return CGPoint(x: center + CGFloat(dx / maxAbs) * radius * 0.82,
+                           y: center + CGFloat(dy / maxAbs) * radius * 0.82)
+        }
+        if let rel = row.rel, let rx = rel.x, let ry = rel.y {
+            let maxAbs = max(abs(rx), abs(ry), 1)
+            return CGPoint(x: center + CGFloat(rx / maxAbs) * radius * 0.82,
+                           y: center + CGFloat(ry / maxAbs) * radius * 0.82)
+        }
+        let hash = abs(Double(row.key?.hashValue ?? 0))
+        let fallbackAngle = hash.truncatingRemainder(dividingBy: 360)
+        let angle: Double
+        switch row.bearingArrow {
+        case "↑": angle = -90
+        case "↗": angle = -45
+        case "→": angle = 0
+        case "↘": angle = 45
+        case "↓": angle = 90
+        case "↙": angle = 135
+        case "←": angle = 180
+        case "↖": angle = 225
+        default: angle = fallbackAngle
+        }
+        let distance = row.distanceM ?? 20
+        let ratio = min(max(distance / 80, 0.12), 0.85)
+        let rad = angle * .pi / 180
+        return CGPoint(x: center + cos(rad) * radius * ratio,
+                       y: center + sin(rad) * radius * ratio)
+    }
+
+    private func yushangRadarStat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(yushangText)
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundColor(yushangPalette.yushangTextSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 10).fill(yushangPalette.yushangPanelAlt))
+    }
+
+    private func yushangNearbyRow(_ row: FloatData.Row) -> some View {
+        let tags = row.kindLabels ?? []
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Circle()
+                    .fill(row.yushangIsRare ? yushangPalette.yushangDanger : yushangAccent)
+                    .frame(width: 8, height: 8)
+                Text(row.name ?? "未知精灵")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(yushangText)
+                if row.stale == true {
+                    Text("离屏")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(yushangPalette.yushangTextSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(yushangPalette.yushangPanelAlt))
+                }
+                Spacer()
+                Text(row.bearingLabel ?? row.bearingArrow ?? "")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(yushangAccent)
+            }
+            HStack(spacing: 8) {
+                if let level = row.level { yushangInfoChip("Lv.\(level)") }
+                if let d = row.distanceM { yushangInfoChip("\(Int(d))m") }
+                if let weight = row.weightPct { yushangInfoChip("体重 \(Int(weight))%") }
+                if let voice = row.yushangVoiceShort { yushangInfoChip(voice) }
+                if let voiceBadge = row.yushangVoiceText { yushangInfoChip(voiceBadge, highlight: true) }
+            }
+            if !tags.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(tags, id: \.self) { tag in
+                        Text(tag)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(yushangAccent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(yushangAccent.opacity(0.12)))
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(yushangPalette.yushangPanel))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(row.yushangIsRare ? yushangPalette.yushangDanger.opacity(0.45) : yushangPalette.yushangLine, lineWidth: 1))
+    }
+
+    private func yushangInfoChip(_ text: String, highlight: Bool = false) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(highlight ? yushangPalette.yushangDanger : yushangPalette.yushangTextSecondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(highlight ? yushangPalette.yushangDanger.opacity(0.12) : yushangPalette.yushangPanelAlt))
+    }
+
+    private func yushangEmptyState(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundColor(yushangPalette.yushangTextSecondary)
+            .frame(maxWidth: .infinity, minHeight: 70)
+            .multilineTextAlignment(.center)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(yushangPalette.yushangPanelAlt))
+    }
+
+    // MARK: 页 3 · 试炼
 
     private var yushangCodexPage: some View {
         ScrollView {
             VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("图鉴")
+                    Text("试炼")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundColor(yushangText)
-                    Text("草系徽章 / 试炼进度")
+                    Text("草系徽章 · 试炼进度")
                         .font(.system(size: 13))
                         .foregroundColor(yushangPalette.yushangTextSecondary)
                 }
@@ -313,13 +574,53 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "leaf.fill").foregroundColor(yushangAccent)
-                            Text("草系徽章")
+                            Text("草系徽章试炼")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        Text("进入 H5 图鉴页查看本次刷新、三选一候选、三层进度与当前信息。数据由采集链路自动解析。")
-                            .font(.system(size: 13))
-                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                        if parseResult.grassLayers.isEmpty {
+                            yushangEmptyState("暂未捕获到草系徽章数据。进入试炼后，服务器下发冒险日志即可在这里查看每层进度。")
+                        } else {
+                            LazyVStack(spacing: 10) {
+                                ForEach(parseResult.grassLayers) { layer in
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        HStack(alignment: .firstTextBaseline) {
+                                            Text(layer.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(yushangText)
+                                            if !layer.tier.isEmpty {
+                                                Text(layer.tier)
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundColor(yushangAccent)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 3)
+                                                    .background(Capsule().fill(yushangAccent.opacity(0.12)))
+                                            }
+                                            Spacer()
+                                            Text("\(layer.clearedCount)/\(layer.total)")
+                                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                                .foregroundColor(yushangPalette.yushangSuccess)
+                                        }
+                                        if !layer.chapterNames.isEmpty {
+                                            Text(layer.chapterNames.joined(separator: " · "))
+                                                .font(.system(size: 12))
+                                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                                        }
+                                        if !layer.milestoneTexts.isEmpty {
+                                            HStack(spacing: 6) {
+                                                ForEach(layer.milestoneTexts, id: \.self) { text in
+                                                    yushangInfoChip(text)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(yushangPalette.yushangPanel))
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -353,15 +654,80 @@ struct RootView: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(yushangText)
                         }
-                        Text("采集数据经 H5 解析后填入结果页；未捕获时显示返回重新获取入口。")
-                            .font(.system(size: 13))
-                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                        yushangResultSection(title: "精灵盒子", icon: "shippingbox.fill", count: parseResult.boxes.count) {
+                            parseResult.boxes.prefix(6).map { item in
+                                (YushangParseResult.yushangString(item["name"]),
+                                 "Lv.\(Int(YushangParseResult.yushangDouble(item["level"]))) · 盒 \(Int(YushangParseResult.yushangDouble(item["boxNumber"])))")
+                            }
+                        }
+                        yushangResultSection(title: "蛋仓", icon: "egg.fill", count: parseResult.eggs.count) {
+                            parseResult.eggs.prefix(6).map { item in
+                                (YushangParseResult.yushangString(item["name"]),
+                                 YushangParseResult.yushangString(item["date"]))
+                            }
+                        }
+                        yushangResultSection(title: "炫彩色卡", icon: "square.on.circle", count: parseResult.handbooks.count) {
+                            parseResult.handbooks.prefix(6).map { item in
+                                (YushangParseResult.yushangString(item["petName"] ?? item["name"]),
+                                 YushangParseResult.yushangString(item["cardName"] ?? item["particleType"]))
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
             }
             .padding(.bottom, 30)
         }
+    }
+
+    private func yushangResultSection(title: String,
+                                      icon: String,
+                                      count: Int,
+                                      rows: () -> [(String, String)]) -> some View {
+        let items = rows()
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .foregroundColor(yushangAccent)
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(yushangText)
+                Spacer()
+                Text("\(count)")
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(yushangPalette.yushangPanelAlt))
+            }
+            if items.isEmpty {
+                Text("暂无采集数据")
+                    .font(.system(size: 12))
+                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(yushangPalette.yushangPanelAlt))
+            } else {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.0.isEmpty ? "未命名" : item.0)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(yushangText)
+                        Spacer()
+                        Text(item.1)
+                            .font(.system(size: 11))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(yushangPalette.yushangPanelAlt))
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(yushangPalette.yushangPanel))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
     }
 
     // MARK: 页 5 · 设置

@@ -11,6 +11,8 @@ extension Notification.Name {
     static let yushangPipChanged = Notification.Name("yushang.pip.changed")
     /// 附近宠物数据更新（PiP fallback 面板用）
     static let yushangFloatUpdate = Notification.Name("yushang.float.update")
+    /// H5 解析结果更新（结果页/试炼页原生 UI 用）
+    static let yushangParseResultUpdate = Notification.Name("yushang.parse.result.update")
 }
 
 /// 本地通知中心：采集完成通知 + 稀有出没通知（60 秒去重）

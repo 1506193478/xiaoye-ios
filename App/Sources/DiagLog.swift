@@ -54,7 +54,7 @@ final class YushangDiag: ObservableObject {
 
     /// 导出为独立文本文件，避免复制长串日志在聊天窗口发送失败。
     func yushangExportLogFile() {
-        let text = allText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = yushangReadSnapshot().trimmingCharacters(in: .whitespacesAndNewlines)
         let content = text.isEmpty ? "（暂无诊断日志）" : text
         let stamp = Self.yushangFileStampFmt.string(from: Date())
         TunnelBridge.shared.shareTextFile(content: content, filename: "小野诊断日志-\(stamp).txt")
@@ -67,18 +67,27 @@ final class YushangDiag: ObservableObject {
         return f
     }()
 
+    /// 详情页读取用：后台快照，避免主线程整文件读盘和 main.sync 死锁。
+    func yushangReadSnapshot(maxBytes: Int = 200_000) -> String {
+        yushangLock.lock()
+        let fileURL = yushangFileURL
+        let memoryLines = Array(lines.suffix(300))
+        yushangLock.unlock()
+        if let text = try? String(contentsOf: fileURL, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(text.suffix(maxBytes))
+        }
+        let text = memoryLines.joined(separator: "\n")
+        return String(text.suffix(maxBytes))
+    }
+
     var allText: String {
         // App Group 文件常是空文件（容器拿不到时），空则回退内存行，避免「复制出来没字」
         let fileText = (try? String(contentsOf: yushangFileURL, encoding: .utf8)) ?? ""
         if !fileText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return fileText
         }
-        if Thread.isMainThread {
-            return lines.joined(separator: "\n")
-        }
-        var joined = ""
-        DispatchQueue.main.sync { joined = self.lines.joined(separator: "\n") }
-        return joined
+        return lines.joined(separator: "\n")
     }
 
     private func append(_ line: String) {

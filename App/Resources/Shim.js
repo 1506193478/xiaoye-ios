@@ -332,17 +332,24 @@
   // 读 YUSHANG_NEARBY_FLOAT / DUODUO_NEARBY_FLOAT，以及任何以这两个前缀开头的键。
   function yushangCollectFloatJson() {
     try {
-      var keys = Object.keys(window.localStorage || {});
+      var keys = ['yushang_NEARBY_FLOAT'];
+      try {
+        Object.keys(window.localStorage || {}).forEach(function (k) {
+          if (String(k).toLowerCase().indexOf('nearby_float') >= 0 && keys.indexOf(k) < 0) keys.push(k);
+        });
+      } catch (e) {}
       var jsonStr = null;
-      // ⚠️ 渲染层实际写入的键是 yushang_NEARBY_FLOAT（小写前缀），必须忽略大小写匹配，
-      //    早期按全大写比较导致永远读不到 → 悬浮窗恒为空
-      keys.sort();
-      keys.forEach(function (k) {
-        var lk = String(k).toLowerCase();
-        if (lk.indexOf('nearby_float') < 0) return;
-        var v = window.localStorage.getItem(k);
-        if (typeof v === 'string' && v.length > 0) jsonStr = v;
-      });
+      for (var i = 0; i < keys.length; i++) {
+        var v = window.localStorage.getItem(keys[i]);
+        if (typeof v !== 'string' || v.length === 0) continue;
+        try {
+          var candidate = JSON.parse(v);
+          if (!candidate || typeof candidate !== 'object') continue;
+          if (!Array.isArray(candidate.list) && !candidate.battle && !candidate.selfWorld) continue;
+          jsonStr = v;
+          break;
+        } catch (e2) {}
+      }
       if (jsonStr === null) return null;
       return JSON.parse(jsonStr);
     } catch (e) {

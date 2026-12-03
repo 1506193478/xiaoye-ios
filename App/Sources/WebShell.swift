@@ -239,6 +239,7 @@ extension WebShell: WKScriptMessageHandler {
                 }
                 FloatPiPController.shared.update(from: dict)
                 NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
+                self.yushangPushParseResultIfNeeded()
             }
         case "ysNative":
             guard let dict = message.body as? [String: Any],
@@ -249,6 +250,47 @@ extension WebShell: WKScriptMessageHandler {
         default:
             break
         }
+    }
+
+    /// 采集过程中 H5 会把解析结果写入 EXPORT_JSON / PARSED_*。
+    /// 结果页和试炼页用原生 UI 展示，这里在附近数据刷新时顺带把结果快照推给 SwiftUI。
+    private func yushangPushParseResultIfNeeded() {
+        let js = """
+        (function(){
+          function read(k){
+            try { var v = window.localStorage.getItem(k); return v ? JSON.parse(v) : null; }
+            catch (e) { return null; }
+          }
+          return {
+            boxes: read('PARSED_PETS_LIST') || read('PARSED_BOXES_LIST') || [],
+            eggs: read('PARSED_EGGS_LIST') || [],
+            handbooks: read('PARSED_HANDBOOKS_LIST') || [],
+            grassTrial: read('PARSED_GRASS_TRIAL') || null
+          };
+        })()
+        """
+        evaluateJavaScript(js) { result, _ in
+            guard let dict = result as? [String: Any] else { return }
+            let yushangResult = YushangParseResult(
+                boxes: Self.yushangArray(dict["boxes"]),
+                eggs: Self.yushangArray(dict["eggs"]),
+                handbooks: Self.yushangArray(dict["handbooks"]),
+                grassTrial: dict["grassTrial"] as? [String: Any]
+            )
+            if yushangResult != YushangParseResultStore.shared.current {
+                YushangParseResultStore.shared.current = yushangResult
+                NotificationCenter.default.post(name: .yushangParseResultUpdate, object: nil)
+            }
+        }
+    }
+
+    private func evaluateJavaScript(_ js: String, completionHandler: @escaping (Any?, Error?) -> Void) {
+        yushangWebView?.evaluateJavaScript(js, completionHandler: completionHandler)
+    }
+
+    private static func yushangArray(_ value: Any?) -> [[String: Any]] {
+        guard let array = value as? [Any] else { return [] }
+        return array.compactMap { $0 as? [String: Any] }
     }
 
     // MARK: invoke 路由（electronAPI 契约）

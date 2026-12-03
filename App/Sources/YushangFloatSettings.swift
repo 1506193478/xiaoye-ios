@@ -406,11 +406,20 @@ struct YushangDiagnosticLogView: View {
     @StateObject private var diag = YushangDiag.shared
     @State private var yushangCopied = false
     @State private var yushangCopyNotice = false
+    @State private var yushangLogText = "正在读取日志…"
+    @State private var yushangLogLines: [String] = []
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
-    private var yushangLogText: String {
-        let text = diag.allText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? "（暂无诊断日志）" : text
+
+    private func yushangLoadLog() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.yushangLoadLog() }
+            return
+        }
+        let text = diag.yushangReadSnapshot().trimmingCharacters(in: .whitespacesAndNewlines)
+        let content = text.isEmpty ? "（暂无诊断日志）" : text
+        yushangLogText = content
+        yushangLogLines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
 
     var body: some View {
@@ -493,6 +502,7 @@ struct YushangDiagnosticLogView: View {
                     Button {
                         diag.clear()
                         yushangCopied = false
+                        yushangLoadLog()
                     } label: {
                         HStack {
                             Image(systemName: "trash")
@@ -512,17 +522,21 @@ struct YushangDiagnosticLogView: View {
                 }
 
                 ScrollView {
-                    Text(yushangLogText)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(yushangPalette.yushangTextSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(yushangPalette.yushangLogBackground)
-                                .overlay(RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                        )
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(yushangLogLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(yushangPalette.yushangLogBackground)
+                            .overlay(RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                    )
                 }
                 if yushangCopyNotice {
                     Text("已复制到剪贴板")
@@ -535,6 +549,7 @@ struct YushangDiagnosticLogView: View {
                 }
             }
             .padding(20)
+            .onAppear { yushangLoadLog() }
         }
     }
 }
