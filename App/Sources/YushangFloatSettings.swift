@@ -44,10 +44,16 @@ enum YushangFloatSettings {
         CGSize(width: CGFloat(yushangPipWidth), height: CGFloat(yushangPipHeight))
     }
 
-    /// 雷达图开关（悬浮窗右侧小雷达，无世界坐标时自动不显示）
+    /// 雷达图开关（悬浮窗右侧小雷达；世界地图开启时地图优先，无世界坐标时自动不显示）
     static var yushangShowRadar: Bool {
         get { UserDefaults.standard.object(forKey: "yushang_float_radar") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_radar") }
+    }
+
+    /// PiP 小窗世界地图开关：开启后右侧/放大模式显示紧凑世界地图，关闭回退圆形雷达。
+    static var yushangShowWorldMap: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_float_world_map") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_world_map") }
     }
 
     /// 稀有离场通知开关（嫌频繁可关）
@@ -91,6 +97,7 @@ struct YushangFloatSettingsView: View {
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
     @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
+    @State private var yushangWorldMap = YushangFloatSettings.yushangShowWorldMap
     @State private var yushangNotifyGone = YushangFloatSettings.yushangNotifyRareGone
     @State private var yushangNotifyDoubleOnly = YushangFloatSettings.yushangNotifyDoubleOnly
     @State private var yushangWidth = YushangFloatSettings.yushangPipWidth
@@ -169,6 +176,7 @@ struct YushangFloatSettingsView: View {
                                 yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
                                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
                                 yushangToggleRow("显示雷达图", binding: $yushangRadar)
+                                yushangToggleRow("世界地图优先（PiP 紧凑地图）", binding: $yushangWorldMap)
                             }
                         }
 
@@ -268,9 +276,10 @@ struct YushangFloatSettingsView: View {
                                     ), in: 90...400, step: 10)
                                         .tint(yushangPalette.yushangAccent)
 
-                                    Text("宽高可独立调节；画中画与 App 内浮窗共用，改动即时生效并记忆。")
+                                    Text("宽高可独立调节；App 内浮窗可拖动、双指捏合缩放。系统画中画窗口由 iOS 统一管理，只能通过 preferredContentSize 影响其内容比例，不能像普通窗口任意拖拽改外壳；此处改动会同步到 PiP 内容尺寸。")
                                         .font(.system(size: 12))
                                         .foregroundColor(yushangPalette.yushangTextSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -297,6 +306,10 @@ struct YushangFloatSettingsView: View {
         }
         .onChange(of: yushangRadar) { v in
             YushangFloatSettings.yushangShowRadar = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangWorldMap) { v in
+            YushangFloatSettings.yushangShowWorldMap = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
         .onChange(of: yushangNotifyGone) { v in

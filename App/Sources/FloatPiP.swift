@@ -326,6 +326,10 @@ struct FloatCanvas: View {
     /// 紧凑窗附近条目上限（战斗态 2 条避免挤压；非战斗态 6 条网格）
     private var yushangCompactNearbyMax: Int { 2 }
 
+    /// 世界地图优先：开启后侧栏/放大模式显示世界坐标分布图，关闭则回到圆形雷达。
+    /// 只影响渲染，不改数据解码与刷新链路。
+    private var yushangWorldMapOn: Bool { YushangFloatSettings.yushangShowWorldMap }
+
     var body: some View {
         ZStack {
             if yushangFillFull {
@@ -388,15 +392,23 @@ struct FloatCanvas: View {
             }
             if data.rows.isEmpty {
                 yushangEmpty
-            } else if YushangFloatSettings.yushangShowRadar, yushangHasWorldCoords {
-                // 雷达模式：左侧列表 + 右侧小雷达（世界坐标自适应缩放）
+            } else if yushangHasWorldCoords,
+                      (YushangFloatSettings.yushangShowRadar || YushangFloatSettings.yushangShowWorldMap) {
+                // 地图模式：左侧列表 + 右侧紧凑图（世界坐标自适应缩放）
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 8) {
                         yushangRows
                     }
-                    yushangRadarCircle
-                        .padding(.trailing, 10)
-                        .padding(.top, 2)
+                    Group {
+                        if yushangWorldMapOn {
+                            yushangWorldMapCompact
+                                .frame(width: 92, height: 66)
+                        } else {
+                            yushangRadarCircle
+                        }
+                    }
+                    .padding(.trailing, 10)
+                    .padding(.top, 2)
                 }
             } else {
                 yushangRows
@@ -805,13 +817,88 @@ struct FloatCanvas: View {
         yushangRadarCanvas(66)
     }
 
+    /// 世界地图小窗：矩形底图，用世界坐标展平成小地图。只显示自己与有效精灵点。
+    @ViewBuilder
+    private var yushangWorldMapCompact: some View {
+        yushangWorldMapCanvas(92, 66)
+    }
+
+    /// 世界地图 Canvas：按 world 坐标包围盒自适应铺满，不依赖底图资源。
+    @ViewBuilder
+    private func yushangWorldMapCanvas(_ width: CGFloat, _ height: CGFloat) -> some View {
+        Canvas { ctx, size in
+            let pad: CGFloat = 6
+            let area = CGRect(x: pad, y: pad, width: max(size.width - pad * 2, 1),
+                              height: max(size.height - pad * 2, 1))
+
+            // 中性底图：矩形 + 经纬线，保证 PiP 小窗也有地图语义
+            var base = Path()
+            base.addRoundedRect(in: area, cornerSize: CGSize(width: 6, height: 6))
+            ctx.fill(base, with: .color(Color.white.opacity(0.05)))
+            ctx.stroke(base, with: .color(Color.white.opacity(0.16)), lineWidth: 1)
+            for i in 1..<4 {
+                let x = area.minX + area.width * CGFloat(i) / 4
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: area.minY))
+                line.addLine(to: CGPoint(x: x, y: area.maxY))
+                ctx.stroke(line, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+            }
+            for i in 1..<3 {
+                let y = area.minY + area.height * CGFloat(i) / 3
+                var line = Path()
+                line.move(to: CGPoint(x: area.minX, y: y))
+                line.addLine(to: CGPoint(x: area.maxX, y: y))
+                ctx.stroke(line, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+            }
+
+            let selfPos = data.selfWorld
+            let valid = data.rows.filter { $0.world?.yushangValid == true }
+            guard let selfPos, selfPos.yushangValid else { return }
+            let allX = valid.compactMap { $0.world?.x } + [selfPos.x ?? 0]
+            let allY = valid.compactMap { $0.world?.y } + [selfPos.y ?? 0]
+            let minX = allX.min() ?? 0
+            let maxX = allX.max() ?? 1
+            let minY = allY.min() ?? 0
+            let maxY = allY.max() ?? 1
+            let spanX = max(maxX - minX, 0.001)
+            let spanY = max(maxY - minY, 0.001)
+            func point(_ p: YushangWorldPos) -> CGPoint {
+                CGPoint(x: area.minX + CGFloat(((p.x ?? 0) - minX) / spanX) * area.width,
+                        y: area.minY + CGFloat(((p.y ?? 0) - minY) / spanY) * area.height)
+            }
+            let me = point(selfPos)
+            var mePath = Path()
+            mePath.addEllipse(in: CGRect(x: me.x - 3, y: me.y - 3, width: 6, height: 6))
+            ctx.fill(mePath, with: .color(.white))
+            for row in valid {
+                guard let p = row.world else { continue }
+                let q = point(p)
+                let isDouble = row.yushangDoubleTags != nil
+                let r: CGFloat = isDouble ? 4.5 : (row.yushangIsRare ? 4 : 3)
+                var dot = Path()
+                dot.addEllipse(in: CGRect(x: q.x - r, y: q.y - r, width: r * 2, height: r * 2))
+                ctx.fill(dot, with: .color(isDouble
+                                           ? Color(red: 1.0, green: 0.8, blue: 0.25)
+                                           : Self.yushangDotColor(row)))
+                if isDouble {
+                    var halo = Path()
+                    let hr = r + 3
+                    halo.addEllipse(in: CGRect(x: q.x - hr, y: q.y - hr, width: hr * 2, height: hr * 2))
+                    ctx.stroke(halo, with: .color(Color(red: 1.0, green: 0.8, blue: 0.25).opacity(0.7)),
+                               lineWidth: 1.5)
+                }
+            }
+        }
+        .frame(width: width, height: height)
+    }
+
     /// 雷达放大模式（App 内浮窗双击切换）：标题 + 居中大雷达
     @ViewBuilder
     private var yushangRadarBigBody: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(yushangAccent).frame(width: 8, height: 8)
-                Text("小野 · 雷达")
+                Text(yushangWorldMapOn ? "小野 · 地图" : "小野 · 雷达")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(yushangText)
                 if let row = data.yushangDoubleTagRow {
@@ -837,8 +924,14 @@ struct FloatCanvas: View {
             if data.selfWorld?.yushangValid == true {
                 Spacer()
                 GeometryReader { g in
-                    yushangRadarCanvas(min(g.size.width, g.size.height) - 20)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    let side = min(g.size.width, g.size.height) - 20
+                    if yushangWorldMapOn {
+                        yushangWorldMapCanvas(side, side)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        yushangRadarCanvas(side)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
                 Spacer()
             } else {
