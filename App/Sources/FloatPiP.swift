@@ -397,7 +397,7 @@ struct FloatCanvas: View {
             if data.rows.isEmpty {
                 yushangEmpty
             } else if yushangHasWorldCoords,
-                      YushangFloatSettings.yushangShowRadar) {
+                      YushangFloatSettings.yushangShowRadar {
                 // 地图模式：左侧列表 + 右侧紧凑图（世界坐标自适应缩放）
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 8) {
