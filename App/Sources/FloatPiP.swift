@@ -1169,11 +1169,12 @@ final class FloatPiPController: NSObject, ObservableObject {
         static func yushangSuppress(on pip: AVPictureInPictureController) {
             guard let cls = NSClassFromString(yushangAdapterName),
                   let method = class_getInstanceMethod(cls, yushangSelector),
-                  method_getNumberOfArguments(method) == 2,
-                  let ret = method_copyReturnType(method) else { return }
-            let retName = String(cString: ret)
-            free(ret)
-            guard retName == "q" else { return }
+                  method_getNumberOfArguments(method) == 2 else { return }
+            let yushangRetType = method_copyReturnType(method)
+            guard yushangRetType != nil else { return }
+            let yushangRetName = String(cString: yushangRetType!)
+            free(yushangRetType)
+            guard yushangRetName == "q" else { return }
             let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
             let hiddenStyle = yushangHiddenStyle
             let key = yushangAssociationKey
