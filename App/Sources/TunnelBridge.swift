@@ -53,9 +53,13 @@ final class TunnelBridge {
             self.yushangStateLock.unlock()
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: .yushangTunnelChanged, object: nil)
-                // 隧道连上：由 H5 页面自己点「开始」（H5 解析器只认自己的状态机）
-                if connected && WebShell.shared.yushangH5Loaded {
-                    WebShell.shared.yushangTriggerAutoStart()
+                if connected {
+                    // 原生兜底发 start（幂等）：H5 的「开始获取」按钮不保证触发 startCapture，
+                    // 缺 start 命令时隧道侧 yushangCapturing 恒为 false，pcap 不生成，PiP 无数据。
+                    _ = self.sendStart()
+                    if WebShell.shared.yushangH5Loaded {
+                        WebShell.shared.yushangTriggerAutoStart()
+                    }
                 }
             }
         }
@@ -166,6 +170,7 @@ final class TunnelBridge {
                 + " udp会话=\(obj["udpSessions"] as? Int ?? 0)"
                 + " udp收=\(obj["udpIn"] as? Int ?? 0)"
                 + " udp发=\(obj["udpOut"] as? Int ?? 0)"
+                + " 抓包=\((obj["capturing"] as? Bool ?? false) ? "开" : "关")"
             if line != yushangLastStatsLine {
                 yushangLastStatsLine = line
                 YushangDiag.shared.log(line)

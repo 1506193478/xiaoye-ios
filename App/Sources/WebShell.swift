@@ -143,6 +143,8 @@ extension WebShell: WKNavigationDelegate {
         YushangDiag.shared.log("h5 加载完成: " + (webView.url?.lastPathComponent ?? "-"))
         // 隧道已连才由 H5 自己点开始（H5 的解析器只认自己的状态机）
         if TunnelBridge.shared.tunnelConnected {
+            // 原生兜底：确保隧道侧 yushangCapturing=true，否则 pcap 不生成、PiP 无数据
+            _ = TunnelBridge.shared.sendStart()
             yushangTriggerAutoStart()
         }
     }
