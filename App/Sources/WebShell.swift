@@ -263,11 +263,25 @@ extension WebShell: WKScriptMessageHandler {
             try { var v = window.localStorage.getItem(k); return v ? JSON.parse(v) : null; }
             catch (e) { return null; }
           }
+          function readObj(){
+            for (var k of ['EXPORT_JSON','PARSED_EXPORT_JSON','RESULT_JSON']) {
+              var o = read(k); if (o && typeof o === 'object') return o;
+            }
+            var raw = null;
+            try { raw = window.localStorage.getItem('EXPORT_JSON'); } catch (e) {}
+            if (raw) { try { var o2 = JSON.parse(raw); if (o2 && typeof o2 === 'object') return o2; } catch (e) {} }
+            return null;
+          }
+          var e = readObj() || {};
+          var pets = e.pets || [];
+          var boxes = e.boxes || [];
+          var eggs = e.eggs || [];
+          var handbooks = e.handbooks || [];
           return {
-            boxes: read('PARSED_PETS_LIST') || read('PARSED_BOXES_LIST') || [],
-            eggs: read('PARSED_EGGS_LIST') || [],
-            handbooks: read('PARSED_HANDBOOKS_LIST') || [],
-            grassTrial: read('PARSED_GRASS_TRIAL') || null
+            boxes: (Array.isArray(boxes) && boxes.length ? boxes : (read('PARSED_PETS_LIST') || read('PARSED_BOXES_LIST') || [])),
+            eggs: (Array.isArray(eggs) && eggs.length ? eggs : (read('PARSED_EGGS_LIST') || [])),
+            handbooks: (Array.isArray(handbooks) && handbooks.length ? handbooks : (read('PARSED_HANDBOOKS_LIST') || [])),
+            grassTrial: e.grass_trial || read('PARSED_GRASS_TRIAL') || null
           };
         })()
         """
@@ -293,6 +307,28 @@ extension WebShell: WKScriptMessageHandler {
     private static func yushangArray(_ value: Any?) -> [[String: Any]] {
         guard let array = value as? [Any] else { return [] }
         return array.compactMap { $0 as? [String: Any] }
+    }
+
+    private static func yushangJSString(_ raw: String) -> String {
+        var out = "\""
+        for ch in raw.unicodeScalars {
+            switch ch.value {
+            case 0x22: out += "\\\""
+            case 0x5c: out += "\\\\"
+            case 0x0a: out += "\\n"
+            case 0x0d: out += "\\r"
+            case 0x09: out += "\\t"
+            case 0x08: out += "\\b"
+            case 0x0c: out += "\\f"
+            default:
+                if ch.value < 0x20 {
+                    out += String(format: "\\u%04x", ch.value)
+                } else {
+                    out.unicodeScalars.append(ch)
+                }
+            }
+        }
+        return out + "\""
     }
 
     // MARK: invoke 路由（electronAPI 契约）
@@ -351,11 +387,24 @@ extension WebShell: WKScriptMessageHandler {
                 result = ["ok": false, "error": "invalid url"]
             }
         case "saveResult":
-            let content = (args.first as? String) ?? ""
-            TunnelBridge.shared.saveResult(content)
-            result = ["ok": true]
-        case "loadResult":
-            result = TunnelBridge.shared.loadResult()
+            var content = (args.first as? String) ?? ""
+            if content.isEmpty, let opts = args.first as? [String: Any] {
+                content = (opts["content"] as? String) ?? (opts["json"] as? String) ?? ""
+            }
+            if !content.isEmpty {
+                TunnelBridge.shared.saveResult(content)
+                // H5 结果页优先用内存 EXPORT_JSON；原生同步写 localStorage 供结果快照读取
+                let escaped = WebShell.yushangJSString(content)
+                _ = yushangWebView?.evaluateJavaScript("try{localStorage.setItem('EXPORT_JSON',\(escaped))}catch(e){}", completionHandler: nil)
+                yushangPushParseResultIfNeeded()
+            }
+            result = ["ok": true, "success": true]
+            let saved = TunnelBridge.shared.loadResult()
+            if !saved.isEmpty {
+                let escaped = WebShell.yushangJSString(saved)
+                _ = yushangWebView?.evaluateJavaScript("try{localStorage.setItem('EXPORT_JSON',\(escaped))}catch(e){}", completionHandler: nil)
+            }
+            result = saved
         case "openNearbyFloat", "toggleNearbyFloat":
             FloatPiPController.shared.requestStart(fromUser: false)
             result = ["ok": true]
@@ -402,6 +451,8 @@ extension WebShell: WKScriptMessageHandler {
         case "notifyCollectionComplete":
             if let payload = args.first as? [String: Any] {
                 NotifyCenter.shared.notifyCollection(payload: payload)
+                // 采集完成时立即刷新结果页快照（不依赖附近数据下次刷新）
+                yushangPushParseResultIfNeeded()
             }
             result = ["ok": true]
         case "notifyRareSpawn":

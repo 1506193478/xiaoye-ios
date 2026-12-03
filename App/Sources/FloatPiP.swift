@@ -118,6 +118,26 @@ struct FloatData: Decodable {
             return [s, v]
         }
 
+        /// 最小悬浮窗用：双牌缩写（大块头+婉转声→大婉；小不点+粗嗓门→小粗）
+        var yushangRareBadgeText: String? {
+            if let s = yushangSizeTag, let v = yushangVoiceTag {
+                let a = s == "大块头" ? "大" : "小"
+                let b = v == "婉转声" ? "婉" : "粗"
+                return a + b
+            }
+            if let s = yushangSizeTag { return s }
+            if let v = yushangVoiceTag { return v }
+            if let t = yushangVoiceText { return t }
+            return nil
+        }
+
+        /// 最小悬浮窗用：分贝/体重补充值（优先分贝，其次体重）
+        var yushangRareBadgeValue: String? {
+            if let v = voice, v != 0 { return "\(Int(v))dB" }
+            if let w = weightPct { return "\(Int(w))%" }
+            return nil
+        }
+
         /// Double 或 "98%" 式字符串都接受
         static func yushangNumber(_ c: KeyedDecodingContainer<RK>, forKey k: RK) -> Double? {
             if let d = try? c.decodeIfPresent(Double.self, forKey: k) { return d }
@@ -518,6 +538,23 @@ struct FloatCanvas: View {
                                      : yushangText)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let badge = row.yushangRareBadgeText {
+                    HStack(spacing: 2) {
+                        Text(badge)
+                        if let value = row.yushangRareBadgeValue {
+                            Text(value)
+                                .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.88))
+                        }
+                    }
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Self.yushangMedalColor(row.yushangSizeTag ?? row.yushangVoiceTag ?? badge)))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+                }
                 if let lv = row.level {
                     Text("Lv\(lv)")
                         .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
