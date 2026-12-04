@@ -10,7 +10,7 @@ struct YushangVoiceBasicView: View {
     @State private var yushangVolume = YushangVoiceSettings.yushangVolume
     @State private var yushangCooldown = Double(YushangVoiceSettings.yushangCooldown)
     @State private var yushangTesting = false
-    @State private var yushangPreviewText = "哇附近56m有只大块头婉转声恶魔狼体重有56kg呢"
+    @State private var yushangPreviewText = "哇附近56m有只大块头婉转声恶魔狼体重有56%呢"
     @State private var yushangPresets = YushangVoiceSettings.yushangVoicePresets
     @State private var yushangNewLabel = ""
     @State private var yushangNewVoiceId = ""
@@ -195,6 +195,10 @@ struct YushangVoiceBasicView: View {
                 }
             }
         }
+        .onAppear {
+            yushangPresets = YushangVoiceSettings.yushangVoicePresets
+            yushangVoiceId = YushangVoiceSettings.yushangVoiceId
+        }
     }
 
     @ViewBuilder
@@ -283,12 +287,18 @@ struct YushangVoicePresetRow: View {
                     .foregroundColor(palette.yushangTextSecondary)
                 Spacer()
                 Button("试听") {
+                    let demoVoice: String = {
+                        switch kind {
+                        case .rough, .bigRough, .smallRough: return "-100"
+                        default: return "+100"
+                        }
+                    }()
                     YushangVoiceEngine.shared.yushangPreview(
                         YushangVoiceSettings.yushangTemplate(kind)
                             .replacingOccurrences(of: "{name}", with: "恶魔狼")
                             .replacingOccurrences(of: "{distance}", with: "56")
                             .replacingOccurrences(of: "{weight}", with: "56")
-                            .replacingOccurrences(of: "{voice}", with: "100")
+                            .replacingOccurrences(of: "{voice}", with: demoVoice)
                             .replacingOccurrences(of: "{tag}", with: kind.yushangTitle)
                     )
                 }

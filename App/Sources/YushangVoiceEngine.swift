@@ -25,14 +25,14 @@ enum YushangVoiceKind: String, CaseIterable, Identifiable {
 
     var yushangDefaultTemplate: String {
         switch self {
-        case .big: return "哇附近{distance}m有只大块头{name}体重有{weight}kg呢"
-        case .small: return "哇附近{distance}m有只小不点{name}体重有{weight}kg呢"
+        case .big: return "哇附近{distance}m有只大块头{name}体重有{weight}%呢"
+        case .small: return "哇附近{distance}m有只小不点{name}体重有{weight}%呢"
         case .sweet: return "哇附近{distance}m有只婉转声{name}分贝{voice}呢"
         case .rough: return "哇附近{distance}m有只粗嗓门{name}分贝{voice}呢"
-        case .bigSweet: return "哇附近{distance}m有只大婉{name}体重{weight}kg分贝{voice}呢"
-        case .smallSweet: return "哇附近{distance}m有只小婉{name}体重{weight}kg分贝{voice}呢"
-        case .bigRough: return "哇附近{distance}m有只大粗{name}体重{weight}kg分贝{voice}呢"
-        case .smallRough: return "哇附近{distance}m有只小粗{name}体重{weight}kg分贝{voice}呢"
+        case .bigSweet: return "哇附近{distance}m有只大婉{name}体重{weight}%分贝{voice}呢"
+        case .smallSweet: return "哇附近{distance}m有只小婉{name}体重{weight}%分贝{voice}呢"
+        case .bigRough: return "哇附近{distance}m有只大粗{name}体重{weight}%分贝{voice}呢"
+        case .smallRough: return "哇附近{distance}m有只小粗{name}体重{weight}%分贝{voice}呢"
         case .shiny: return "哇附近{distance}m有只炫彩{name}快来抓呢"
         case .alternate: return "哇附近{distance}m有只异色{name}快来抓呢"
         }

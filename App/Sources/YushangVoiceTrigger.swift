@@ -93,14 +93,23 @@ final class YushangVoiceTrigger {
         let tpl = YushangVoiceSettings.yushangTemplate(kind)
         let name = row.name ?? row.key ?? "精灵"
         let distance = row.distanceM.map { String(Int($0.rounded())) } ?? "?"
-        // weightPct 为 0~100 的体型百分比；字段未给真实 kg 时用该值近似
+        // weightPct 是 0~100 的体型百分比，模板里已带 %，这里只填数值
         let weight = row.weightPct.map { String(Int($0.rounded())) } ?? "?"
-        let voice = row.voice.map { String(Int($0.rounded())) } ?? "?"
+        // 分贝符号：婉转声为 +，粗嗓门为 -；voice 本身带符号时取绝对值后按 kind 定符号
+        let voiceValue = Int((row.voice ?? 0).rounded())
+        let voiceSigned: String = {
+            let absV = abs(voiceValue)
+            switch kind {
+            case .sweet, .bigSweet, .smallSweet: return "+\(absV)"
+            case .rough, .bigRough, .smallRough: return "-\(absV)"
+            default: return voiceValue >= 0 ? "+\(absV)" : "-\(absV)"
+            }
+        }()
         return tpl
             .replacingOccurrences(of: "{name}", with: name)
             .replacingOccurrences(of: "{distance}", with: distance)
             .replacingOccurrences(of: "{weight}", with: weight)
-            .replacingOccurrences(of: "{voice}", with: voice)
+            .replacingOccurrences(of: "{voice}", with: voiceSigned)
             .replacingOccurrences(of: "{tag}", with: kind.yushangTitle)
     }
 
