@@ -1183,6 +1183,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     @Published var isActive = false
     @Published var fallbackActive = false
     private(set) var currentData = FloatData()
+    /// 最近一次原始上游数据（设置变更时基于它重新过滤，避免只显示稀有要等下次推送）
+    private var yushangRawData = FloatData()
 
     /// PiP 内容尺寸：高度来自设置（记忆），宽度按 16:9
     static var yushangContentSize: CGSize { YushangFloatSettings.yushangCardSize }
@@ -1308,6 +1310,7 @@ final class FloatPiPController: NSObject, ObservableObject {
               let data = try? JSONSerialization.data(withJSONObject: dict),
               let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
         let applied = YushangFloatSettings.yushangApply(parsed)
+        yushangRawData = parsed
         currentData = applied
         // 双标签组合（体型+声纹同时满足）：置顶横幅由渲染层画，这里发系统通知
         if let row = applied.yushangDoubleTagRow, let tags = row.yushangDoubleTags {
@@ -1328,6 +1331,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     func yushangSettingsChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // 基于最新原始数据重新应用设置（只显示稀有等开关立即生效）
+            self.currentData = YushangFloatSettings.yushangApply(self.yushangRawData)
             let size = Self.yushangContentSize
             self.yushangRebuildCards()
             self.yushangHosting?.view.frame = CGRect(origin: .zero, size: size)

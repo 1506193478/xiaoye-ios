@@ -21,6 +21,12 @@ enum YushangFloatSettings {
         set { UserDefaults.standard.set(newValue, forKey: "yushang_float_rare") }
     }
 
+    /// 只显示稀有精灵：开启后悬浮窗列表与雷达仅保留稀有行
+    static var yushangOnlyRare: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_float_only_rare") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_only_rare") }
+    }
+
     /// 最多显示条目数
     static var yushangMaxRows: Int {
         get { UserDefaults.standard.object(forKey: "yushang_float_maxrows") as? Int ?? 6 }
@@ -76,10 +82,14 @@ enum YushangFloatSettings {
         var out = d
         if !yushangShowRareBadge { out.rare = false }
         var rows = d.rows
+        if yushangOnlyRare {
+            // 只保留稀有行（H5 同源判定）；离屏稀有也保留，置顶排序仍生效
+            rows = rows.filter { $0.yushangIsRare }
+        }
         if rows.count > yushangMaxRows {
-            // 稀有置顶后再截断，保证稀有事件不被截掉
-            let sorted = out.yushangSortedRows
-            rows = Array(sorted.prefix(yushangMaxRows))
+            // 稀有置顶后再截断，保证稀有事件不被截掉（基于过滤后的行）
+            out.rows = rows
+            rows = Array(out.yushangSortedRows.prefix(yushangMaxRows))
         }
         out.rows = rows
         return out
@@ -96,6 +106,7 @@ struct YushangFloatSettingsView: View {
     @State private var yushangWeight = YushangFloatSettings.yushangShowWeight
     @State private var yushangVoice = YushangFloatSettings.yushangShowVoice
     @State private var yushangRare = YushangFloatSettings.yushangShowRareBadge
+    @State private var yushangOnlyRare = YushangFloatSettings.yushangOnlyRare
     @State private var yushangMaxRows = YushangFloatSettings.yushangMaxRows
     @State private var yushangRadar = YushangFloatSettings.yushangShowRadar
     @State private var yushangNotifyGone = YushangFloatSettings.yushangNotifyRareGone
@@ -175,6 +186,7 @@ struct YushangFloatSettingsView: View {
                                 yushangToggleRow("显示体重百分比", binding: $yushangWeight)
                                 yushangToggleRow("显示 ±100dB 标记", binding: $yushangVoice)
                                 yushangToggleRow("稀有角标（整卡）", binding: $yushangRare)
+                                yushangToggleRow("只显示稀有精灵", binding: $yushangOnlyRare)
                                 yushangToggleRow("显示雷达图", binding: $yushangRadar)
                             }
                         }
@@ -301,6 +313,10 @@ struct YushangFloatSettingsView: View {
         }
         .onChange(of: yushangRare) { v in
             YushangFloatSettings.yushangShowRareBadge = v
+            FloatPiPController.shared.yushangSettingsChanged()
+        }
+        .onChange(of: yushangOnlyRare) { v in
+            YushangFloatSettings.yushangOnlyRare = v
             FloatPiPController.shared.yushangSettingsChanged()
         }
         .onChange(of: yushangRadar) { v in
