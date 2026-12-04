@@ -196,6 +196,7 @@ struct RootView: View {
     @StateObject private var parseResult = YushangParseResultStore.shared
     @State private var yushangTab: YushangTab = .collect
     @State private var yushangShowSettings = false
+    @State private var yushangShowVoiceSettings = false
     @State private var yushangShowLog = false
     @State private var yushangBusy = false
     @State private var yushangTaps = 0
@@ -280,6 +281,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $yushangShowSettings) {
             YushangFloatSettingsView()
+        }
+        .sheet(isPresented: $yushangShowVoiceSettings) {
+            YushangVoiceSettingsView()
         }
         .sheet(isPresented: $yushangShowLog) {
             YushangDiagnosticLogView()
@@ -898,6 +902,26 @@ struct RootView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14)
                                 .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                     )
+            }
+
+            Button {
+                diag.log("点击: 语音播报设置")
+                yushangShowVoiceSettings = true
+            } label: {
+                HStack {
+                    Image(systemName: "waveform")
+                    Text("语音播报")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(yushangText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(yushangPalette.yushangGlass)
+                        .overlay(RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                )
             }
 
             Button {

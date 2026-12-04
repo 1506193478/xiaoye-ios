@@ -94,6 +94,12 @@ enum YushangFloatSettings {
         out.rows = rows
         return out
     }
+
+    /// H5 kindLabels 中可能带「炫彩/异色」；无专门字段时按标签兜底
+    static func yushangIsShinyOrAlternate(_ row: FloatData.Row) -> Bool {
+        let labels = row.kindLabels ?? []
+        return labels.contains(where: { $0.contains("炫彩") || $0.contains("异色") })
+    }
 }
 
 // MARK: - 设置面板

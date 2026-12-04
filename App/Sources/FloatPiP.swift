@@ -1321,6 +1321,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         }
         yushangTrackRareGone(parsed)
         yushangUpdateBadge(parsed)
+        YushangVoiceTrigger.shared.yushangTrigger(from: parsed)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.yushangRebuildCards()

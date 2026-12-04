@@ -1,0 +1,402 @@
+import Foundation
+import AVFoundation
+
+// MARK: - 语音播报配置（UserDefaults 持久化，键名保留 yushang 词根）
+
+enum YushangVoiceKind: String, CaseIterable, Identifiable {
+    case big, small, sweet, rough, bigSweet, smallSweet, bigRough, smallRough, shiny, alternate
+
+    var id: String { rawValue }
+
+    var yushangTitle: String {
+        switch self {
+        case .big: return "大块头"
+        case .small: return "小不点"
+        case .sweet: return "婉转声"
+        case .rough: return "粗嗓门"
+        case .bigSweet: return "大婉"
+        case .smallSweet: return "小婉"
+        case .bigRough: return "大粗"
+        case .smallRough: return "小粗"
+        case .shiny: return "炫彩"
+        case .alternate: return "异色"
+        }
+    }
+
+    var yushangDefaultTemplate: String {
+        switch self {
+        case .big: return "哇附近{distance}m有只大块头{name}体重有{weight}kg呢"
+        case .small: return "哇附近{distance}m有只小不点{name}体重有{weight}kg呢"
+        case .sweet: return "哇附近{distance}m有只婉转声{name}分贝{voice}呢"
+        case .rough: return "哇附近{distance}m有只粗嗓门{name}分贝{voice}呢"
+        case .bigSweet: return "哇附近{distance}m有只大婉{name}体重{weight}kg分贝{voice}呢"
+        case .smallSweet: return "哇附近{distance}m有只小婉{name}体重{weight}kg分贝{voice}呢"
+        case .bigRough: return "哇附近{distance}m有只大粗{name}体重{weight}kg分贝{voice}呢"
+        case .smallRough: return "哇附近{distance}m有只小粗{name}体重{weight}kg分贝{voice}呢"
+        case .shiny: return "哇附近{distance}m有只炫彩{name}快来抓呢"
+        case .alternate: return "哇附近{distance}m有只异色{name}快来抓呢"
+        }
+    }
+
+    /// 播报优先级：炫彩/异色/双牌最高，可打断；单牌普通。
+    var yushangPriority: Int {
+        switch self {
+        case .shiny, .alternate, .bigSweet, .smallSweet, .bigRough, .smallRough: return 2
+        default: return 1
+        }
+    }
+}
+
+enum YushangVoiceSettings {
+
+    private static let yushangDefaults = UserDefaults.standard
+
+    static var yushangEnabled: Bool {
+        get { yushangDefaults.object(forKey: "yushang_voice_enabled") as? Bool ?? false }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_enabled") }
+    }
+
+    static var yushangApiKey: String {
+        get { yushangDefaults.string(forKey: "yushang_voice_api_key") ?? "" }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_api_key") }
+    }
+
+    static var yushangVoiceId: String {
+        get { yushangDefaults.string(forKey: "yushang_voice_id") ?? "" }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_id") }
+    }
+
+    static var yushangModelId: String {
+        get { yushangDefaults.string(forKey: "yushang_voice_model") ?? "breeze-tts-2" }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_model") }
+    }
+
+    static var yushangVolume: Float {
+        get {
+            let v = yushangDefaults.float(forKey: "yushang_voice_volume")
+            return v <= 0 ? 1.0 : v
+        }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_volume") }
+    }
+
+    static var yushangCooldown: TimeInterval {
+        get {
+            let v = yushangDefaults.double(forKey: "yushang_voice_cooldown")
+            return v <= 0 ? 10 : v
+        }
+        set { yushangDefaults.set(Self.yushangClampedCooldown(newValue), forKey: "yushang_voice_cooldown") }
+    }
+
+    private static func yushangClampedCooldown(_ v: TimeInterval) -> TimeInterval { max(0, min(120, v)) }
+
+    /// 龙棋士播报（性格 + 稀有牌子）
+    static var yushangBattleEnabled: Bool {
+        get { yushangDefaults.object(forKey: "yushang_voice_battle") as? Bool ?? false }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_battle") }
+    }
+
+    static var yushangBattleTemplate: String {
+        get {
+            let s = yushangDefaults.string(forKey: "yushang_voice_battle_template") ?? ""
+            return s.isEmpty ? "进入龙棋士{name}，性格{nature}{badges}" : s
+        }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_battle_template") }
+    }
+
+    static func yushangKindEnabled(_ kind: YushangVoiceKind) -> Bool {
+        yushangDefaults.object(forKey: "yushang_voice_kind_\(kind.rawValue)") as? Bool ?? true
+    }
+
+    static func yushangSetKindEnabled(_ enabled: Bool, for kind: YushangVoiceKind) {
+        yushangDefaults.set(enabled, forKey: "yushang_voice_kind_\(kind.rawValue)")
+    }
+
+    static func yushangTemplate(_ kind: YushangVoiceKind) -> String {
+        let s = yushangDefaults.string(forKey: "yushang_voice_tpl_\(kind.rawValue)") ?? ""
+        return s.isEmpty ? kind.yushangDefaultTemplate : s
+    }
+
+    static func yushangSetTemplate(_ text: String, for kind: YushangVoiceKind) {
+        yushangDefaults.set(text, forKey: "yushang_voice_tpl_\(kind.rawValue)")
+    }
+
+    static var yushangHistory: [YushangVoiceHistoryItem] {
+        get {
+            guard let data = yushangDefaults.data(forKey: "yushang_voice_history") else { return [] }
+            return (try? JSONDecoder().decode([YushangVoiceHistoryItem].self, from: data)) ?? []
+        }
+        set {
+            let capped = Array(newValue.prefix(60))
+            guard let data = try? JSONEncoder().encode(capped) else { return }
+            yushangDefaults.set(data, forKey: "yushang_voice_history")
+        }
+    }
+
+    static func yushangAppendHistory(_ item: YushangVoiceHistoryItem) {
+        var h = yushangHistory
+        h.insert(item, at: 0)
+        yushangHistory = h
+    }
+
+    static func yushangClearHistory() {
+        yushangDefaults.removeObject(forKey: "yushang_voice_history")
+    }
+}
+
+struct YushangVoiceHistoryItem: Codable, Identifiable {
+    var id: UUID = UUID()
+    var date: Date = Date()
+    var name: String
+    var kind: String
+    var text: String
+    var status: String
+}
+
+// MARK: - 播报任务
+
+struct YushangVoiceJob {
+    var text: String
+    var kind: YushangVoiceKind
+    var distance: Double?
+    var token: String
+    /// 战斗播报等场景强制最高优先级（插队）
+    var yushangPriorityOverride: Int? = nil
+    var id: UUID = UUID()
+}
+
+// MARK: - 播报引擎：BreezeBlue + 本地兜底 + 串行队列 + 优先级插队
+
+final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
+
+    static let shared = YushangVoiceEngine()
+
+    private let yushangSynth = AVSpeechSynthesizer()
+    private var yushangPlayer: AVAudioPlayer?
+    private var yushangQueue: [YushangVoiceJob] = []
+    private var yushangPlaying = false
+    /// 被高优先级抢占的当前播报，等新播报结束后恢复
+    private var yushangPlayingJob: YushangVoiceJob?
+    private var yushangSuspendedJob: YushangVoiceJob?
+    /// 当前系统合成语句，用对象身份判定 delegate 是否属于已废弃播报
+    private var yushangCurrentUtterance: AVSpeechUtterance?
+    /// 播放代次：高优先级打断后让在途网络回调失效，避免旧播报复活
+    private var yushangGeneration: UInt64 = 0
+    private var yushangLastByToken: [String: Date] = [:]
+    private var yushangCache: [String: URL] = [:]
+    private let yushangCacheLock = NSLock()
+    private let yushangURLSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 3
+        cfg.timeoutIntervalForResource = 8
+        return URLSession(configuration: cfg)
+    }()
+
+    private override init() {
+        super.init()
+        yushangSynth.delegate = self
+    }
+
+    /// 稀有/战斗事件入口；重复 token 在冷却期内只播一次。
+    func yushangSpeak(_ job: YushangVoiceJob) {
+        // 播报状态（playing / player / synth）全部在主线程读写，避免与 delegate 竞争
+        DispatchQueue.main.async { [weak self] in
+            guard let self, YushangVoiceSettings.yushangEnabled else { return }
+            let now = Date()
+            if let last = self.yushangLastByToken[job.token],
+               now.timeIntervalSince(last) < YushangVoiceSettings.yushangCooldown {
+                return
+            }
+            self.yushangLastByToken[job.token] = now
+            if self.yushangLastByToken.count > 200 { self.yushangLastByToken.removeAll() }
+
+            let priority = job.yushangPriorityOverride ?? job.kind.yushangPriority
+            if priority >= 2 {
+                // 高优先级插队：炫彩/异色/双牌可打断当前普通播报
+                if self.yushangPlaying {
+                    // 先失效在途回调，再清掉当前播放与队列里尚未开始的低优先级任务
+                    self.yushangGeneration &+= 1
+                    self.yushangPlayer?.delegate = nil
+                    self.yushangPlayer?.stop()
+                    if let current = self.yushangPlayingJob {
+                        self.yushangSuspendedJob = current
+                    }
+                    self.yushangPlayer = nil
+                    self.yushangPlayingJob = nil
+                    self.yushangSynth.stopSpeaking(at: .immediate)
+                    self.yushangPlaying = false
+                }
+                let stale = self.yushangQueue.filter { ($0.yushangPriorityOverride ?? $0.kind.yushangPriority) < 2 }
+                self.yushangQueue.removeAll { job in stale.contains { $0.id == job.id } }
+                self.yushangQueue.insert(job, at: 0)
+            } else {
+                self.yushangQueue.append(job)
+            }
+            YushangDiag.shared.log("语音入队 \(job.kind.yushangTitle) \(job.text)")
+            self.yushangPump()
+        }
+    }
+
+    /// 试听：绕过总开关和冷却，但仍走同一播放链路。
+    func yushangPreview(_ text: String) {
+        let job = YushangVoiceJob(text: text, kind: .sweet, distance: nil, token: "preview-\(UUID().uuidString)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.yushangQueue.insert(job, at: 0)
+            self.yushangPump()
+        }
+    }
+
+    private func yushangPump() {
+        guard !yushangPlaying, let job = yushangQueue.first else { return }
+        yushangQueue.removeFirst()
+        let generation = yushangGeneration
+        yushangPlaying = true
+        yushangPlayingJob = job
+        yushangPlay(job, generation: generation)
+    }
+
+    private func yushangPlay(_ job: YushangVoiceJob, generation: UInt64) {
+        yushangCacheLock.lock()
+        let cached = yushangCache[job.text]
+        yushangCacheLock.unlock()
+        if let cached, FileManager.default.fileExists(atPath: cached.path) {
+            yushangPlayFile(cached, job: job, source: "缓存", generation: generation)
+            return
+        }
+        let key = YushangVoiceSettings.yushangApiKey
+        let voice = YushangVoiceSettings.yushangVoiceId
+        guard !key.isEmpty, !voice.isEmpty else {
+            yushangFallback(job, reason: "未配置 API Key 或 Voice ID", generation: generation)
+            return
+        }
+        guard let url = URL(string: "https://api.breeze.blue/v1/text-to-speech/\(voice)?output_format=mp3&delivery=sync") else {
+            yushangFallback(job, reason: "API URL 无效", generation: generation)
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(key, forHTTPHeaderField: "xi-api-key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "text": job.text,
+            "model_id": YushangVoiceSettings.yushangModelId,
+            "language_code": "zh",
+            "instructions": yushangInstructions(job)
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        yushangURLSession.dataTask(with: req) { [weak self] data, response, error in
+            guard let self else { return }
+            guard self.yushangGeneration == generation else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let error = error {
+                self.yushangFallback(job, reason: "网络错误 \(error.localizedDescription)", generation: generation)
+                return
+            }
+            guard status == 200, let data = data, data.count > 1024 else {
+                let detail = String(data: data ?? Data(), encoding: .utf8)?.prefix(120) ?? ""
+                self.yushangFallback(job, reason: "API 状态 \(status) \(detail)", generation: generation)
+                return
+            }
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("yushang-voice-\(UUID().uuidString).mp3")
+            do {
+                try data.write(to: file, options: .atomic)
+                DispatchQueue.main.async {
+                    guard self.yushangGeneration == generation else { return }
+                    self.yushangCacheLock.lock()
+                    self.yushangCache[job.text] = file
+                    self.yushangCacheLock.unlock()
+                    self.yushangPlayFile(file, job: job, source: "BreezeBlue", generation: generation)
+                }
+            } catch {
+                self.yushangFallback(job, reason: "音频写盘失败", generation: generation)
+            }
+        }.resume()
+    }
+
+    private func yushangInstructions(_ job: YushangVoiceJob) -> String {
+        guard let d = job.distance else { return "用自然、兴奋的中文播报。" }
+        // 采集范围常见 0~500m；近距离 80m 内急促插队语气，中距自然，远距平静
+        if d < 80 { return "用急促、兴奋、警觉的中文播报，像发现稀有精灵。" }
+        if d <= 300 { return "用自然、清晰、兴奋的中文播报。" }
+        return "用平静、舒缓、清晰的中文播报。"
+    }
+
+    private func yushangPlayFile(_ file: URL, job: YushangVoiceJob, source: String, generation: UInt64) {
+        do {
+            let player = try AVAudioPlayer(contentsOf: file)
+            player.delegate = self
+            player.volume = YushangVoiceSettings.yushangVolume
+            player.prepareToPlay()
+            guard self.yushangGeneration == generation else { return }
+            yushangPlayer = player
+            guard player.play() else {
+                yushangFallback(job, reason: "播放器启动失败", generation: generation)
+                return
+            }
+            YushangDiag.shared.log("语音播放[\(source)] \(job.text)")
+            YushangVoiceSettings.yushangAppendHistory(
+                YushangVoiceHistoryItem(name: job.text, kind: job.kind.yushangTitle,
+                                        text: job.text, status: "成功·\(source)"))
+        } catch {
+            yushangFallback(job, reason: "播放器初始化失败", generation: generation)
+        }
+    }
+
+    private func yushangFallback(_ job: YushangVoiceJob, reason: String, generation: UInt64) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.yushangGeneration == generation else { return }
+            YushangDiag.shared.log("语音兜底：\(reason)")
+            let utterance = AVSpeechUtterance(string: job.text)
+            utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.volume = YushangVoiceSettings.yushangVolume
+            yushangCurrentUtterance = utterance
+            self.yushangSynth.speak(utterance)
+            YushangVoiceSettings.yushangAppendHistory(
+                YushangVoiceHistoryItem(name: job.text, kind: job.kind.yushangTitle,
+                                        text: job.text, status: "本地兜底·\(reason)"))
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        guard yushangPlayer === player else { return }
+        yushangDidFinishCurrent()
+    }
+
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        guard yushangPlayer === player else { return }
+        yushangDidFinishCurrent()
+    }
+
+    private func yushangDidFinishCurrent() {
+        yushangPlayer = nil
+        yushangPlaying = false
+        yushangPlayingJob = nil
+        yushangCurrentUtterance = nil
+        // 先恢复被抢占的播报，再走普通队列
+        if let suspended = yushangSuspendedJob {
+            yushangSuspendedJob = nil
+            if let last = yushangLastByToken[suspended.token] {
+                yushangLastByToken[suspended.token] = Date().addingTimeInterval(-YushangVoiceSettings.yushangCooldown)
+            }
+            yushangSpeak(suspended)
+        }
+        yushangPump()
+    }
+}
+
+extension YushangVoiceEngine: AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didFinish utterance: AVSpeechUtterance) {
+        guard yushangCurrentUtterance === utterance else { return }
+        yushangDidFinishCurrent()
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didCancel utterance: AVSpeechUtterance) {
+        guard yushangCurrentUtterance === utterance else { return }
+        yushangDidFinishCurrent()
+    }
+}

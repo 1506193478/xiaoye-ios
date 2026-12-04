@@ -1,0 +1,113 @@
+import Foundation
+
+/// 稀有/龙棋士播报触发器：对比前后两帧，只对「新出现」的目标播报。
+/// 靠 token 去重 + 引擎侧冷却，避免满屏刷报。
+final class YushangVoiceTrigger {
+
+    static let shared = YushangVoiceTrigger()
+
+    private var yushangPrevTokens: Set<String> = []
+    private var yushangPrevBattleToken: String?
+    private let yushangLock = NSLock()
+
+    func yushangTrigger(from data: FloatData) {
+        guard YushangVoiceSettings.yushangEnabled else { return }
+
+        var current: Set<String> = []
+        var jobs: [YushangVoiceJob] = []
+
+        for row in data.rows where row.stale != true && (row.yushangIsRare || YushangFloatSettings.yushangIsShinyOrAlternate(row)) {
+            let token = Self.yushangToken(row)
+            current.insert(token)
+
+            guard let kind = Self.yushangKind(row) else { continue }
+            guard YushangVoiceSettings.yushangKindEnabled(kind) else { continue }
+
+            let text = Self.yushangRender(kind, row: row)
+            jobs.append(YushangVoiceJob(text: text, kind: kind,
+                                         distance: row.distanceM, token: token))
+        }
+
+        // 龙棋士：battle 激活且目标切换时播报性格 + 稀有牌子
+        var battleJob: YushangVoiceJob?
+        if YushangVoiceSettings.yushangBattleEnabled,
+           let battle = data.battle, battle.yushangActive {
+            let bToken = "\(battle.baseConfId ?? 0)-\(battle.name ?? "-")-\(battle.natureName ?? "")"
+            if bToken != yushangPrevBattleToken {
+                let text = Self.yushangBattleText(battle)
+                battleJob = YushangVoiceJob(text: text, kind: .sweet,
+                                            distance: nil, token: "battle-\(bToken)",
+                                            yushangPriorityOverride: 3)
+            }
+            yushangPrevBattleToken = bToken
+        } else if data.battle?.yushangActive != true {
+            yushangPrevBattleToken = nil
+        }
+
+        yushangLock.lock()
+        let newlyAppeared = jobs.filter { !yushangPrevTokens.contains($0.token) }
+        yushangPrevTokens = current
+        yushangLock.unlock()
+
+        // 普通稀有先入队，战斗高优先级最后入队（会插队到队首）
+        for job in newlyAppeared { YushangVoiceEngine.shared.yushangSpeak(job) }
+        if let battleJob { YushangVoiceEngine.shared.yushangSpeak(battleJob) }
+    }
+
+    // MARK: 标签判定
+
+    private static func yushangKind(_ row: FloatData.Row) -> YushangVoiceKind? {
+        let labels = row.kindLabels ?? []
+
+        // 炫彩 / 异色 最高优先
+        if labels.contains(where: { $0.contains("炫彩") }) { return .shiny }
+        if labels.contains(where: { $0.contains("异色") }) { return .alternate }
+
+        let sizeIsBig = row.yushangSizeTag == "大块头" || row.yushangIsGiant
+        let sizeIsSmall = row.yushangSizeTag == "小不点" || row.yushangIsTiny
+        let voiceIsSweet = row.yushangVoiceTag == "婉转声" || (row.voice ?? 0) >= 96
+        let voiceIsRough = row.yushangVoiceTag == "粗嗓门" || (row.voice ?? 0) <= -96
+
+        if sizeIsBig && voiceIsSweet { return .bigSweet }
+        if sizeIsBig && voiceIsRough { return .bigRough }
+        if sizeIsSmall && voiceIsSweet { return .smallSweet }
+        if sizeIsSmall && voiceIsRough { return .smallRough }
+        if sizeIsBig { return .big }
+        if sizeIsSmall { return .small }
+        if voiceIsSweet { return .sweet }
+        if voiceIsRough { return .rough }
+        return nil
+    }
+
+    private static func yushangToken(_ row: FloatData.Row) -> String {
+        if let k = row.key, !k.isEmpty { return k }
+        return "cfg-\(row.cfgId ?? 0)-\(row.name ?? "-")"
+    }
+
+    // MARK: 模板渲染
+
+    private static func yushangRender(_ kind: YushangVoiceKind, row: FloatData.Row) -> String {
+        let tpl = YushangVoiceSettings.yushangTemplate(kind)
+        let name = row.name ?? row.key ?? "精灵"
+        let distance = row.distanceM.map { String(Int($0.rounded())) } ?? "?"
+        // weightPct 为 0~100 的体型百分比；字段未给真实 kg 时用该值近似
+        let weight = row.weightPct.map { String(Int($0.rounded())) } ?? "?"
+        let voice = row.voice.map { String(Int($0.rounded())) } ?? "?"
+        return tpl
+            .replacingOccurrences(of: "{name}", with: name)
+            .replacingOccurrences(of: "{distance}", with: distance)
+            .replacingOccurrences(of: "{weight}", with: weight)
+            .replacingOccurrences(of: "{voice}", with: voice)
+            .replacingOccurrences(of: "{tag}", with: kind.yushangTitle)
+    }
+
+    private static func yushangBattleText(_ battle: FloatData.Battle) -> String {
+        let name = battle.name ?? "精灵"
+        let nature = battle.yushangNatureText ?? "未知"
+        let badges = (battle.medals ?? []).isEmpty ? "" : "，牌子\((battle.medals ?? []).joined(separator: "、"))"
+        return YushangVoiceSettings.yushangBattleTemplate
+            .replacingOccurrences(of: "{name}", with: name)
+            .replacingOccurrences(of: "{nature}", with: nature)
+            .replacingOccurrences(of: "{badges}", with: badges)
+    }
+}
