@@ -1287,17 +1287,14 @@ final class FloatPiPController: NSObject, ObservableObject {
     }
 
     private func yushangUpdateBadge(_ d: FloatData) {
-        // 进 App（回到前台）自动清零角标——只注册一次
+        // 角标已取消：始终清零，附近稀有只靠系统通知/PiP 提醒
         if !Self.yushangBadgeHookDone {
             Self.yushangBadgeHookDone = true
             NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
                                                    object: nil, queue: .main) { _ in
                 UIApplication.shared.applicationIconBadgeNumber = 0
             }
-        }
-        let n = d.rows.filter { $0.yushangIsRare && $0.stale != true }.count
-        DispatchQueue.main.async {
-            UIApplication.shared.applicationIconBadgeNumber = n
+            UIApplication.shared.applicationIconBadgeNumber = 0
         }
     }
 

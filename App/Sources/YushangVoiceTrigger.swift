@@ -1,6 +1,6 @@
 import Foundation
 
-/// 稀有/龙棋士播报触发器：对比前后两帧，只对「新出现」的目标播报。
+/// 稀有/进战斗播报触发器：对比前后两帧，只对「新出现」的目标播报。
 /// 靠 token 去重 + 引擎侧冷却，避免满屏刷报。
 final class YushangVoiceTrigger {
 
@@ -28,19 +28,22 @@ final class YushangVoiceTrigger {
                                          distance: row.distanceM, token: token))
         }
 
-        // 龙棋士：battle 激活且目标切换时播报性格 + 稀有牌子
+        // 进战斗播报性格：龙棋士与普通野外精灵都适用；读不出性格时跳过（野外默认无性格）
         var battleJob: YushangVoiceJob?
         if YushangVoiceSettings.yushangBattleEnabled,
-           let battle = data.battle, battle.yushangActive {
-            let bToken = "\(battle.baseConfId ?? 0)-\(battle.name ?? "-")-\(battle.natureName ?? "")"
-            if bToken != yushangPrevBattleToken {
-                let text = Self.yushangBattleText(battle)
-                battleJob = YushangVoiceJob(text: text, kind: .sweet,
-                                            distance: nil, token: "battle-\(bToken)",
-                                            yushangPriorityOverride: 3)
+           let battle = data.battle, battle.name != nil {
+            let nature = Self.yushangBattleNature(battle)
+            if !nature.isEmpty {
+                let bToken = "\(battle.baseConfId ?? 0)-\(battle.name ?? "-")-\(nature)"
+                if bToken != yushangPrevBattleToken {
+                    let text = Self.yushangBattleText(battle)
+                    battleJob = YushangVoiceJob(text: text, kind: .sweet,
+                                                distance: nil, token: "battle-\(bToken)",
+                                                yushangPriorityOverride: 3)
+                }
+                yushangPrevBattleToken = bToken
             }
-            yushangPrevBattleToken = bToken
-        } else if data.battle?.yushangActive != true {
+        } else if data.battle == nil || data.battle?.name == nil {
             yushangPrevBattleToken = nil
         }
 
@@ -101,9 +104,13 @@ final class YushangVoiceTrigger {
             .replacingOccurrences(of: "{tag}", with: kind.yushangTitle)
     }
 
+    private static func yushangBattleNature(_ battle: FloatData.Battle) -> String {
+        (battle.yushangNatureText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func yushangBattleText(_ battle: FloatData.Battle) -> String {
         let name = battle.name ?? "精灵"
-        let nature = battle.yushangNatureText ?? "未知"
+        let nature = yushangBattleNature(battle)
         let badges = (battle.medals ?? []).isEmpty ? "" : "，牌子\((battle.medals ?? []).joined(separator: "、"))"
         return YushangVoiceSettings.yushangBattleTemplate
             .replacingOccurrences(of: "{name}", with: name)

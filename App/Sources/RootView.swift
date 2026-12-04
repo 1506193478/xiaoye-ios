@@ -196,7 +196,6 @@ struct RootView: View {
     @StateObject private var parseResult = YushangParseResultStore.shared
     @State private var yushangTab: YushangTab = .collect
     @State private var yushangShowSettings = false
-    @State private var yushangShowVoiceSettings = false
     @State private var yushangShowLog = false
     @State private var yushangBusy = false
     @State private var yushangTaps = 0
@@ -281,9 +280,6 @@ struct RootView: View {
         }
         .sheet(isPresented: $yushangShowSettings) {
             YushangFloatSettingsView()
-        }
-        .sheet(isPresented: $yushangShowVoiceSettings) {
-            YushangVoiceSettingsView()
         }
         .sheet(isPresented: $yushangShowLog) {
             YushangDiagnosticLogView()
@@ -737,8 +733,9 @@ struct RootView: View {
     // MARK: 页 5 · 设置
 
     private var yushangSettingsPage: some View {
-        ScrollView {
-            VStack(spacing: 14) {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("设置")
                         .font(.system(size: 30, weight: .bold))
@@ -794,10 +791,46 @@ struct RootView: View {
                 }
                 .padding(.horizontal, 20)
 
+                // 语音播报（点击进入分类配置）
+                NavigationLink {
+                    YushangVoiceSettingsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(yushangAccent.opacity(0.16))
+                                .frame(width: 38, height: 38)
+                            Image(systemName: "waveform")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(yushangAccent)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("语音播报")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(yushangText)
+                            Text("音色 · 播报词条 · 进战斗播报 · 历史")
+                                .font(.system(size: 12))
+                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(yushangPalette.yushangGlass))
+                    .overlay(RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20)
+
                 yushangTapRow()
             }
             .padding(.bottom, 30)
+            }
         }
+        .navigationViewStyle(.stack)
     }
 
     // MARK: 通用玻璃卡 / 控制台按钮
@@ -902,26 +935,6 @@ struct RootView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14)
                                 .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                     )
-            }
-
-            Button {
-                diag.log("点击: 语音播报设置")
-                yushangShowVoiceSettings = true
-            } label: {
-                HStack {
-                    Image(systemName: "waveform")
-                    Text("语音播报")
-                }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(yushangText)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(yushangPalette.yushangGlass)
-                        .overlay(RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                )
             }
 
             Button {

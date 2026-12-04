@@ -66,6 +66,43 @@ enum YushangVoiceSettings {
         set { yushangDefaults.set(newValue, forKey: "yushang_voice_id") }
     }
 
+    /// 多音色 ID 列表（用户可添加/切换；项带备注名）
+    struct YushangVoicePreset: Codable, Identifiable, Hashable {
+        var id: UUID = UUID()
+        var label: String
+        var voiceId: String
+    }
+
+    static var yushangVoicePresets: [YushangVoicePreset] {
+        get {
+            guard let data = yushangDefaults.data(forKey: "yushang_voice_presets"),
+                  let list = try? JSONDecoder().decode([YushangVoicePreset].self, from: data) else { return [] }
+            return list
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            yushangDefaults.set(data, forKey: "yushang_voice_presets")
+        }
+    }
+
+    static func yushangAddVoicePreset(label: String, voiceId: String) {
+        var list = yushangVoicePresets
+        let cleanId = voiceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return }
+        if let idx = list.firstIndex(where: { $0.voiceId == cleanId }) {
+            list[idx].label = label.isEmpty ? list[idx].label : label
+        } else {
+            list.append(YushangVoicePreset(label: label.isEmpty ? cleanId : label, voiceId: cleanId))
+        }
+        yushangVoicePresets = list
+    }
+
+    static func yushangRemoveVoicePreset(_ preset: YushangVoicePreset) {
+        var list = yushangVoicePresets
+        list.removeAll { $0.id == preset.id }
+        yushangVoicePresets = list
+    }
+
     static var yushangModelId: String {
         get { yushangDefaults.string(forKey: "yushang_voice_model") ?? "breeze-tts-2" }
         set { yushangDefaults.set(newValue, forKey: "yushang_voice_model") }
@@ -89,7 +126,7 @@ enum YushangVoiceSettings {
 
     private static func yushangClampedCooldown(_ v: TimeInterval) -> TimeInterval { max(0, min(120, v)) }
 
-    /// 龙棋士播报（性格 + 稀有牌子）
+    /// 进战斗播报（性格 + 稀有牌子）
     static var yushangBattleEnabled: Bool {
         get { yushangDefaults.object(forKey: "yushang_voice_battle") as? Bool ?? false }
         set { yushangDefaults.set(newValue, forKey: "yushang_voice_battle") }
@@ -98,7 +135,7 @@ enum YushangVoiceSettings {
     static var yushangBattleTemplate: String {
         get {
             let s = yushangDefaults.string(forKey: "yushang_voice_battle_template") ?? ""
-            return s.isEmpty ? "进入龙棋士{name}，性格{nature}{badges}" : s
+            return s.isEmpty ? "进入战斗{name}，性格{nature}{badges}" : s
         }
         set { yushangDefaults.set(newValue, forKey: "yushang_voice_battle_template") }
     }
@@ -196,13 +233,33 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         yushangSynth.delegate = self
     }
 
+    /// 播放前激活音频会话（App 内试听时游戏会话未必处于激活态）
+    private func yushangActivateSession() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default,
+                                                         options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true, options: [])
+    }
+
     /// 稀有/战斗事件入口；重复 token 在冷却期内只播一次。
     func yushangSpeak(_ job: YushangVoiceJob) {
+        yushangEnqueue(job, force: false)
+    }
+
+    /// 试听：绕过总开关和冷却，强制插队打断当前播报，确保一定出声。
+    func yushangPreview(_ text: String) {
+        var job = YushangVoiceJob(text: text, kind: .sweet, distance: nil,
+                                  token: "preview-\(UUID().uuidString)")
+        job.yushangPriorityOverride = 3
+        yushangEnqueue(job, force: true)
+    }
+
+    private func yushangEnqueue(_ job: YushangVoiceJob, force: Bool) {
         // 播报状态（playing / player / synth）全部在主线程读写，避免与 delegate 竞争
         DispatchQueue.main.async { [weak self] in
-            guard let self, YushangVoiceSettings.yushangEnabled else { return }
+            guard let self else { return }
+            if !force, !YushangVoiceSettings.yushangEnabled { return }
             let now = Date()
-            if let last = self.yushangLastByToken[job.token],
+            if !force, let last = self.yushangLastByToken[job.token],
                now.timeIntervalSince(last) < YushangVoiceSettings.yushangCooldown {
                 return
             }
@@ -222,6 +279,7 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
                     }
                     self.yushangPlayer = nil
                     self.yushangPlayingJob = nil
+                    self.yushangCurrentUtterance = nil
                     self.yushangSynth.stopSpeaking(at: .immediate)
                     self.yushangPlaying = false
                 }
@@ -232,16 +290,6 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
                 self.yushangQueue.append(job)
             }
             YushangDiag.shared.log("语音入队 \(job.kind.yushangTitle) \(job.text)")
-            self.yushangPump()
-        }
-    }
-
-    /// 试听：绕过总开关和冷却，但仍走同一播放链路。
-    func yushangPreview(_ text: String) {
-        let job = YushangVoiceJob(text: text, kind: .sweet, distance: nil, token: "preview-\(UUID().uuidString)")
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.yushangQueue.insert(job, at: 0)
             self.yushangPump()
         }
     }
@@ -325,6 +373,7 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
 
     private func yushangPlayFile(_ file: URL, job: YushangVoiceJob, source: String, generation: UInt64) {
         do {
+            yushangActivateSession()
             let player = try AVAudioPlayer(contentsOf: file)
             player.delegate = self
             player.volume = YushangVoiceSettings.yushangVolume
@@ -348,6 +397,7 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.yushangGeneration == generation else { return }
             YushangDiag.shared.log("语音兜底：\(reason)")
+            yushangActivateSession()
             let utterance = AVSpeechUtterance(string: job.text)
             utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate

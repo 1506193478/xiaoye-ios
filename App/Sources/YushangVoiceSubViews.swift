@@ -10,6 +10,10 @@ struct YushangVoiceBasicView: View {
     @State private var yushangVolume = YushangVoiceSettings.yushangVolume
     @State private var yushangCooldown = Double(YushangVoiceSettings.yushangCooldown)
     @State private var yushangTesting = false
+    @State private var yushangPreviewText = "哇附近56m有只大块头婉转声恶魔狼体重有56kg呢"
+    @State private var yushangPresets = YushangVoiceSettings.yushangVoicePresets
+    @State private var yushangNewLabel = ""
+    @State private var yushangNewVoiceId = ""
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
 
@@ -24,11 +28,6 @@ struct YushangVoiceBasicView: View {
                             .autocapitalization(.none)
                             .disableAutocorrection(true)
                             .onChange(of: yushangApiKey) { YushangVoiceSettings.yushangApiKey = $0 }
-                        TextField("Voice ID（voc_xxx）", text: $yushangVoiceId)
-                            .textFieldStyle(.roundedBorder)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                            .onChange(of: yushangVoiceId) { YushangVoiceSettings.yushangVoiceId = $0 }
                         TextField("模型 ID", text: $yushangModelId)
                             .textFieldStyle(.roundedBorder)
                             .autocapitalization(.none)
@@ -42,15 +41,109 @@ struct YushangVoiceBasicView: View {
 
                 yushangCard {
                     VStack(alignment: .leading, spacing: 10) {
+                        yushangSectionTitle("音色 ID（点击切换，长按或点 ✕ 删除）")
+                        HStack(spacing: 8) {
+                            TextField("备注名（可选）", text: $yushangNewLabel)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 100)
+                            TextField("voc_xxx", text: $yushangNewVoiceId)
+                                .textFieldStyle(.roundedBorder)
+                                .autocapitalization(.none)
+                                .disableAutocorrection(true)
+                            Button {
+                                YushangVoiceSettings.yushangAddVoicePreset(
+                                    label: yushangNewLabel, voiceId: yushangNewVoiceId)
+                                yushangPresets = YushangVoiceSettings.yushangVoicePresets
+                                yushangNewLabel = ""
+                                yushangNewVoiceId = ""
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 24))
+                                    .foregroundColor(yushangPalette.yushangAccent)
+                            }
+                            .disabled(yushangNewVoiceId.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+
+                        if yushangPresets.isEmpty {
+                            Text("还没有音色，先填 Voice ID 添加；当前使用下方输入框里的 ID。")
+                                .font(.system(size: 12))
+                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                        } else {
+                            VStack(spacing: 8) {
+                                ForEach(yushangPresets) { preset in
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            yushangVoiceId = preset.voiceId
+                                            YushangVoiceSettings.yushangVoiceId = preset.voiceId
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: yushangVoiceId == preset.voiceId
+                                                      ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundColor(yushangVoiceId == preset.voiceId
+                                                                     ? yushangPalette.yushangAccent
+                                                                     : yushangPalette.yushangTextSecondary)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(preset.label)
+                                                        .font(.system(size: 14, weight: .medium))
+                                                        .foregroundColor(yushangPalette.yushangText)
+                                                    Text(preset.voiceId)
+                                                        .font(.system(size: 11, design: .monospaced))
+                                                        .foregroundColor(yushangPalette.yushangTextSecondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        Spacer()
+                                        Button {
+                                            YushangVoiceSettings.yushangRemoveVoicePreset(preset)
+                                            yushangPresets = YushangVoiceSettings.yushangVoicePresets
+                                            if yushangVoiceId == preset.voiceId {
+                                                yushangVoiceId = ""
+                                                YushangVoiceSettings.yushangVoiceId = ""
+                                            }
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(yushangPalette.yushangTextSecondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(10)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(yushangVoiceId == preset.voiceId
+                                                  ? yushangPalette.yushangAccent.opacity(0.12)
+                                                  : yushangPalette.yushangPanel)
+                                    )
+                                }
+                            }
+                        }
+
+                        TextField("当前 Voice ID（voc_xxx）", text: $yushangVoiceId)
+                            .textFieldStyle(.roundedBorder)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                            .onChange(of: yushangVoiceId) { YushangVoiceSettings.yushangVoiceId = $0 }
+                    }
+                }
+
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
                         yushangSectionTitle("试听")
+                        TextEditor(text: $yushangPreviewText)
+                            .frame(height: 70)
+                            .font(.system(size: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                         Button {
                             yushangTesting = true
-                            YushangVoiceEngine.shared.yushangPreview("哇附近56m有只大块头婉转声恶魔狼体重有56kg呢")
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { yushangTesting = false }
+                            YushangVoiceEngine.shared.yushangPreview(
+                                yushangPreviewText.isEmpty ? "试听" : yushangPreviewText)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { yushangTesting = false }
                         } label: {
                             HStack {
                                 Image(systemName: yushangTesting ? "waveform" : "speaker.wave.2")
-                                Text(yushangTesting ? "正在试听…" : "试听当前音色")
+                                Text(yushangTesting ? "正在试听…" : "试听自定义文字")
                             }
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(yushangPalette.yushangText)
@@ -213,7 +306,7 @@ struct YushangVoicePresetRow: View {
     }
 }
 
-// MARK: - 龙棋士
+// MARK: - 进战斗播报
 
 struct YushangVoiceBattleView: View {
     @StateObject private var theme = YushangTheme.shared
@@ -223,11 +316,11 @@ struct YushangVoiceBattleView: View {
     private var yushangPalette: YushangPalette { theme.yushangPalette }
 
     var body: some View {
-        YushangVoiceSubPage(title: "龙棋士") {
-            VStack(alignment: .leading, spacing: 8) {
+        YushangVoiceSubPage(title: "进战斗播报") {
+            VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: $yushangEnabled) {
                     HStack {
-                        Text("龙棋士")
+                        Text("进战斗播报性格")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(yushangPalette.yushangText)
                         Text("插队")
@@ -240,6 +333,10 @@ struct YushangVoiceBattleView: View {
                 }
                 .tint(yushangPalette.yushangAccent)
                 .onChange(of: yushangEnabled) { YushangVoiceSettings.yushangBattleEnabled = $0 }
+
+                Text("进入战斗后播报性格；有稀有牌子会一起读出。野外精灵默认读不出性格，会自动跳过。")
+                    .font(.system(size: 12))
+                    .foregroundColor(yushangPalette.yushangTextSecondary)
 
                 TextEditor(text: $yushangTemplate)
                     .frame(minHeight: 90)
