@@ -191,11 +191,15 @@ final class TunnelBridge {
             capturing = false
             yushangRecording = false
             yushangStateLock.unlock()
+            YushangVoiceTrigger.shared.yushangReset()
+            YushangVoiceEngine.shared.yushangReset()
             YushangDiag.shared.log("抓包已停止（隧道侧）")
         case "capture-failed", "capture-error":
             yushangStateLock.lock()
             capturing = false
             yushangStateLock.unlock()
+            YushangVoiceTrigger.shared.yushangReset()
+            YushangVoiceEngine.shared.yushangReset()
         default:
             break
         }

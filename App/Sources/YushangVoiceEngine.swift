@@ -245,6 +245,22 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         yushangEnqueue(job, force: false)
     }
 
+    /// 关闭悬浮窗/停止采集时调用：停掉当前播报，清空队列与冷却记录。
+    func yushangReset() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.yushangQueue.removeAll(keepingCapacity: true)
+            self.yushangLastByToken.removeAll(keepingCapacity: true)
+            self.yushangIgnoreDelegateOnce = true
+            self.yushangPlayer?.stop()
+            self.yushangPlayer = nil
+            self.yushangPlayingJob = nil
+            self.yushangCurrentUtterance = nil
+            self.yushangSynth.stopSpeaking(at: .immediate)
+            self.yushangPlaying = false
+        }
+    }
+
     /// 试听：绕过总开关和冷却，强制插队打断当前播报，确保一定出声。
     func yushangPreview(_ text: String) {
         var job = YushangVoiceJob(text: text, kind: .sweet, distance: nil,

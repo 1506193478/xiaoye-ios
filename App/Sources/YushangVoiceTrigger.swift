@@ -10,6 +10,14 @@ final class YushangVoiceTrigger {
     private var yushangPrevBattleToken: String?
     private let yushangLock = NSLock()
 
+    /// 关闭悬浮窗/停止采集时调用：清空去重状态，避免下次打开把旧数据当新事件播报。
+    func yushangReset() {
+        yushangLock.lock()
+        yushangPrevTokens.removeAll(keepingCapacity: true)
+        yushangPrevBattleToken = nil
+        yushangLock.unlock()
+    }
+
     func yushangTrigger(from data: FloatData) {
         guard YushangVoiceSettings.yushangEnabled else { return }
 

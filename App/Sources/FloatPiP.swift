@@ -1381,6 +1381,11 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangAttempt = 0
         yushangPipRequested = false
         yushangUserStoppedAt = nil
+        // 每次开启都从空数据开始，杜绝上次残留触发语音播报
+        yushangRawData = FloatData()
+        currentData = FloatData()
+        YushangVoiceTrigger.shared.yushangReset()
+        YushangVoiceEngine.shared.yushangReset()
 
         // VideoCall PiP 的音频前置：playback + mixWithOthers（不抢别的 App 音频）
         let session = AVAudioSession.sharedInstance()
@@ -1516,6 +1521,11 @@ final class FloatPiPController: NSObject, ObservableObject {
         yushangSourceView = nil
         YushangSilenceLoop.shared.stop()
         YushangFloatWindow.shared.hide()
+        // 清空悬浮窗数据与语音去重，避免下次打开重放上次数据、浪费播报额度
+        yushangRawData = FloatData()
+        currentData = FloatData()
+        YushangVoiceTrigger.shared.yushangReset()
+        YushangVoiceEngine.shared.yushangReset()
         isActive = false
         fallbackActive = false
         yushangNotifyState()
