@@ -251,10 +251,12 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
             guard let self else { return }
             self.yushangQueue.removeAll(keepingCapacity: true)
             self.yushangLastByToken.removeAll(keepingCapacity: true)
-            self.yushangIgnoreDelegateOnce = true
+            self.yushangGeneration &+= 1
+            self.yushangPlayer?.delegate = nil
             self.yushangPlayer?.stop()
             self.yushangPlayer = nil
             self.yushangPlayingJob = nil
+            self.yushangSuspendedJob = nil
             self.yushangCurrentUtterance = nil
             self.yushangSynth.stopSpeaking(at: .immediate)
             self.yushangPlaying = false
