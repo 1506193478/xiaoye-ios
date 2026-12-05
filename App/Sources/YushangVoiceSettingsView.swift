@@ -97,6 +97,7 @@ struct YushangVoiceSettingsView: View {
             }
         }
         .navigationBarHidden(true)
+        .yushangSwipeBack()
     }
 
     // MARK: 头部
@@ -334,6 +335,7 @@ struct YushangVoiceSubPage<Content: View>: View {
             }
         }
         .navigationBarHidden(true)
+        .yushangSwipeBack()
         .onAppear {
             guard !yushangEntered else { return }
             if yushangReduceMotion {

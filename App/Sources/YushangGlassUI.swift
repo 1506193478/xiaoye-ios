@@ -141,11 +141,9 @@ struct YushangGlassCardModifier: ViewModifier {
                                    endPoint: .bottomTrailing),
                     lineWidth: 0.9)
             )
-            .overlay(
-                shape.strokeBorder(theme.yushangPalette.yushangLine.opacity(0.45), lineWidth: 0.6)
-            )
-            .shadow(color: theme.yushangPalette.yushangShadow.opacity(yushangDark ? 0.45 : 0.18),
-                    radius: 10, x: 0, y: 6)
+            // 阴影压薄：卡片多时逐帧重算阴影是滚动掉帧的主要来源之一
+            .shadow(color: theme.yushangPalette.yushangShadow.opacity(yushangDark ? 0.30 : 0.12),
+                    radius: 5, x: 0, y: 3)
     }
 }
 
@@ -323,30 +321,27 @@ struct YushangVoiceOrb: View {
     let yushangTint: Color
 
     @Environment(\.accessibilityReduceMotion) private var yushangReduceMotion
+    @State private var yushangPulse = false
 
     var body: some View {
         ZStack {
+            // 静态光环：不再用 TimelineView 每帧重算，避免语音页持续掉帧
+            ForEach(0..<3) { yushangIndex in
+                Circle()
+                    .stroke(yushangTint.opacity(yushangActive ? 0.16 : 0.08), lineWidth: 1)
+                    .scaleEffect(0.88 + CGFloat(yushangIndex) * 0.2)
+            }
+
+            // 呼吸脉冲交给 Core Animation 渲染服务器，SwiftUI body 不参与逐帧重算
             if yushangActive && !yushangReduceMotion {
-                TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { yushangContext in
-                    let yushangTime = yushangContext.date.timeIntervalSinceReferenceDate
-                    ZStack {
-                        ForEach(0..<3) { yushangIndex in
-                            let yushangPhase = (yushangTime / 2.4
-                                                + Double(yushangIndex) / 3.0)
-                                .truncatingRemainder(dividingBy: 1.0)
-                            Circle()
-                                .stroke(yushangTint.opacity((1 - yushangPhase) * 0.45),
-                                        lineWidth: 1)
-                                .scaleEffect(0.92 + CGFloat(yushangPhase) * 0.42)
-                        }
-                    }
-                }
-            } else {
-                ForEach(0..<3) { yushangIndex in
-                    Circle()
-                        .stroke(yushangTint.opacity(yushangActive ? 0.16 : 0.08), lineWidth: 1)
-                        .scaleEffect(0.88 + CGFloat(yushangIndex) * 0.2)
-                }
+                Circle()
+                    .stroke(yushangTint.opacity(0.32), lineWidth: 1)
+                    .scaleEffect(yushangPulse ? 1.34 : 0.88)
+                    .opacity(yushangPulse ? 0 : 1)
+                    .animation(.easeOut(duration: 2.0).repeatForever(autoreverses: false),
+                               value: yushangPulse)
+                    .onAppear { yushangPulse = true }
+                    .onDisappear { yushangPulse = false }
             }
 
             Circle()
@@ -598,7 +593,8 @@ struct YushangPhotoPicker: UIViewControllerRepresentable {
         let picker = UIImagePickerController()
         picker.sourceType = .photoLibrary
         picker.delegate = context.coordinator
-        picker.allowsEditing = true
+        // 关闭系统正方形裁剪：直接导入整张原图
+        picker.allowsEditing = false
         return picker
     }
 
@@ -622,6 +618,69 @@ struct YushangPhotoPicker: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
             yushangParent.yushangPresentation.wrappedValue.dismiss()
         }
+    }
+}
+
+// MARK: - 全局左滑返回
+
+/// 让隐藏导航栏的 NavigationView 重新获得系统边缘左滑返回手势。
+/// 放在被 push 的页面根视图上即可，导航栈只有一页时自动禁用，避免根页误触发。
+final class YushangSwipeBackCoordinator: NSObject, UIGestureRecognizerDelegate {
+    weak var yushangNavigation: UINavigationController?
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        (yushangNavigation?.viewControllers.count ?? 0) > 1
+    }
+}
+
+final class YushangSwipeBackHost: UIViewController {
+    weak var yushangCoordinator: YushangSwipeBackCoordinator?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        yushangAttach()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        yushangAttach()
+    }
+
+    func yushangAttach() {
+        var yushangCursor: UIViewController? = self
+        while let yushangCurrent = yushangCursor {
+            if let yushangNav = yushangCurrent.navigationController {
+                yushangCoordinator?.yushangNavigation = yushangNav
+                yushangNav.interactivePopGestureRecognizer?.delegate = yushangCoordinator
+                yushangNav.interactivePopGestureRecognizer?.isEnabled = true
+                return
+            }
+            yushangCursor = yushangCurrent.parent
+        }
+    }
+}
+
+struct YushangSwipeBackEnabler: UIViewControllerRepresentable {
+    func makeCoordinator() -> YushangSwipeBackCoordinator { YushangSwipeBackCoordinator() }
+
+    func makeUIViewController(context: Context) -> YushangSwipeBackHost {
+        let yushangHost = YushangSwipeBackHost()
+        yushangHost.view.backgroundColor = .clear
+        yushangHost.yushangCoordinator = context.coordinator
+        DispatchQueue.main.async { yushangHost.yushangAttach() }
+        return yushangHost
+    }
+
+    func updateUIViewController(_ uiViewController: YushangSwipeBackHost, context: Context) {
+        uiViewController.yushangCoordinator = context.coordinator
+        DispatchQueue.main.async { uiViewController.yushangAttach() }
+    }
+}
+
+extension View {
+    /// 全局左滑返回：加到被 push 页面的根视图上。
+    func yushangSwipeBack() -> some View {
+        background(YushangSwipeBackEnabler().frame(width: 1, height: 1))
     }
 }
 

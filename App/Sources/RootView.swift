@@ -230,6 +230,8 @@ struct RootView: View {
     @State private var yushangShowPhotoPicker = false
     @State private var yushangLayerIndex = 0
     @State private var yushangResultFilter = 0
+    /// 控制台外环旋转：交给 Core Animation，避免 TimelineView 每帧重算 body
+    @State private var yushangSpin = false
     @Namespace private var yushangDockNamespace
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
@@ -382,7 +384,13 @@ struct RootView: View {
         .padding(6)
         .background(
             Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
+                // 用静态半透明渐变替代实时模糊：底部栏常驻，ultraThinMaterial 会逐帧重算背后内容，是全局滚动掉帧主因
+                .fill(
+                    LinearGradient(colors: [yushangPalette.yushangPanel.opacity(theme.yushangIsDark ? 0.94 : 0.96),
+                                            yushangPalette.yushangPanelAlt.opacity(theme.yushangIsDark ? 0.90 : 0.93)],
+                                   startPoint: .top,
+                                   endPoint: .bottom)
+                )
                 .overlay(Capsule(style: .continuous)
                     .strokeBorder(
                         LinearGradient(colors: [Color.white.opacity(theme.yushangIsDark ? 0.26 : 0.55),
@@ -390,8 +398,8 @@ struct RootView: View {
                                        startPoint: .topLeading,
                                        endPoint: .bottomTrailing),
                         lineWidth: 0.9))
-                .shadow(color: Color.black.opacity(theme.yushangIsDark ? 0.45 : 0.16),
-                        radius: 18, x: 0, y: 10)
+                .shadow(color: Color.black.opacity(theme.yushangIsDark ? 0.30 : 0.10),
+                        radius: 9, x: 0, y: 5)
         )
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
@@ -475,16 +483,15 @@ struct RootView: View {
                     .frame(width: 196, height: 196)
 
                 if active && !UIAccessibility.isReduceMotionEnabled {
-                    TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { yushangContext in
-                        let yushangTime = yushangContext.date.timeIntervalSinceReferenceDate
-                        Circle()
-                            .strokeBorder(tint.opacity(0.55),
-                                          style: StrokeStyle(lineWidth: 1, dash: [3, 9]))
-                            .frame(width: 214, height: 214)
-                            .rotationEffect(.degrees(
-                                (yushangTime.truncatingRemainder(dividingBy: 8) / 8) * 360))
-                    }
-                    .frame(width: 214, height: 214)
+                    Circle()
+                        .strokeBorder(tint.opacity(0.55),
+                                      style: StrokeStyle(lineWidth: 1, dash: [3, 9]))
+                        .frame(width: 214, height: 214)
+                        .rotationEffect(.degrees(yushangSpin ? 360 : 0))
+                        .animation(.linear(duration: 8).repeatForever(autoreverses: false),
+                                   value: yushangSpin)
+                        .onAppear { yushangSpin = true }
+                        .onDisappear { yushangSpin = false }
                 }
 
                 VStack(spacing: 8) {
