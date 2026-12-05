@@ -126,6 +126,27 @@ enum YushangVoiceSettings {
 
     private static func yushangClampedCooldown(_ v: TimeInterval) -> TimeInterval { max(0, min(120, v)) }
 
+    /// 聚合播报：窗口内多只新稀有合并为一次朗读，省 API 额度
+    static var yushangAggregate: Bool {
+        get { yushangDefaults.object(forKey: "yushang_voice_aggregate") as? Bool ?? false }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_aggregate") }
+    }
+
+    /// 聚合窗口秒数
+    static var yushangAggregateWindow: TimeInterval {
+        get {
+            let v = yushangDefaults.double(forKey: "yushang_voice_aggregate_window")
+            return v <= 0 ? 3 : min(10, max(1, v))
+        }
+        set { yushangDefaults.set(min(10, max(1, newValue)), forKey: "yushang_voice_aggregate_window") }
+    }
+
+    /// 离场重播开关：开启后同精灵离开再进不再播报
+    static var yushangReplayOnReturn: Bool {
+        get { yushangDefaults.object(forKey: "yushang_voice_replay") as? Bool ?? true }
+        set { yushangDefaults.set(newValue, forKey: "yushang_voice_replay") }
+    }
+
     /// 进战斗播报（性格 + 稀有牌子）
     static var yushangBattleEnabled: Bool {
         get { yushangDefaults.object(forKey: "yushang_voice_battle") as? Bool ?? false }
@@ -198,6 +219,12 @@ struct YushangVoiceJob {
     var token: String
     /// 战斗播报等场景强制最高优先级（插队）
     var yushangPriorityOverride: Int? = nil
+    /// 指定音色 ID（A/B 对比时逐个音色播放），为空则用当前默认音色
+    var yushangVoiceId: String? = nil
+    /// 覆盖音效层级（蹲点命中/战斗用 3）；为空则按词条稀有度取
+    var yushangSfxTier: Int? = nil
+    /// 试听/对比不播提示音，避免连续噪声
+    var yushangNoSFX: Bool = false
     var id: UUID = UUID()
 }
 
@@ -263,11 +290,24 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// A/B 音色对比：同一句话依次用多个音色朗读，一次入队全部。
+    func yushangCompare(voices: [String], text: String) {
+        for (index, voiceId) in voices.enumerated() {
+            var job = YushangVoiceJob(
+                text: "音色\(index + 1)：\(text)", kind: .sweet, distance: nil,
+                token: "compare-\(UUID().uuidString)")
+            job.yushangVoiceId = voiceId
+            job.yushangNoSFX = true
+            yushangEnqueue(job, force: true)
+        }
+    }
+
     /// 试听：绕过总开关和冷却，强制插队打断当前播报，确保一定出声。
     func yushangPreview(_ text: String) {
         var job = YushangVoiceJob(text: text, kind: .sweet, distance: nil,
                                   token: "preview-\(UUID().uuidString)")
         job.yushangPriorityOverride = 3
+        job.yushangNoSFX = true
         yushangEnqueue(job, force: true)
     }
 
@@ -318,19 +358,23 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         let generation = yushangGeneration
         yushangPlaying = true
         yushangPlayingJob = job
+        if !job.yushangNoSFX {
+            YushangVoiceSFX.shared.yushangPlay(tier: job.yushangSfxTier ?? job.kind.yushangSfxTier)
+        }
         yushangPlay(job, generation: generation)
     }
 
     private func yushangPlay(_ job: YushangVoiceJob, generation: UInt64) {
+        let voice = job.yushangVoiceId ?? YushangVoiceSettings.yushangVoiceId
+        let cacheKey = "\(voice)|\(job.text)"
         yushangCacheLock.lock()
-        let cached = yushangCache[job.text]
+        let cached = yushangCache[cacheKey]
         yushangCacheLock.unlock()
         if let cached, FileManager.default.fileExists(atPath: cached.path) {
             yushangPlayFile(cached, job: job, source: "缓存", generation: generation)
             return
         }
         let key = YushangVoiceSettings.yushangApiKey
-        let voice = YushangVoiceSettings.yushangVoiceId
         guard !key.isEmpty, !voice.isEmpty else {
             yushangFallback(job, reason: "未配置 API Key 或 Voice ID", generation: generation)
             return
@@ -371,7 +415,7 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
                 DispatchQueue.main.async {
                     guard self.yushangGeneration == generation else { return }
                     self.yushangCacheLock.lock()
-                    self.yushangCache[job.text] = file
+                    self.yushangCache[cacheKey] = file
                     self.yushangCacheLock.unlock()
                     self.yushangPlayFile(file, job: job, source: "BreezeBlue", generation: generation)
                 }
@@ -382,15 +426,23 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
     }
 
     private func yushangInstructions(_ job: YushangVoiceJob) -> String {
+        let base: String
         if let random = YushangVoiceRandomizer.yushangInstructions(
             kind: job.kind, distance: job.distance) {
-            return random
+            base = random
+        } else if let d = job.distance {
+            // 采集范围常见 0~500m；近距离 80m 内急促插队语气，中距自然，远距平静
+            if d < 80 { base = "用急促、兴奋、警觉的中文播报，像发现稀有精灵。" }
+            else if d <= 300 { base = "用自然、清晰、兴奋的中文播报。" }
+            else { base = "用平静、舒缓、清晰的中文播报。" }
+        } else {
+            base = "用自然、兴奋的中文播报。"
         }
-        guard let d = job.distance else { return "用自然、兴奋的中文播报。" }
-        // 采集范围常见 0~500m；近距离 80m 内急促插队语气，中距自然，远距平静
-        if d < 80 { return "用急促、兴奋、警觉的中文播报，像发现稀有精灵。" }
-        if d <= 300 { return "用自然、清晰、兴奋的中文播报。" }
-        return "用平静、舒缓、清晰的中文播报。"
+        // 人格层：只改口吻描述，不额外调用 API
+        if YushangVoiceSettings.yushangPersonaEnabled {
+            return YushangVoiceSettings.yushangPersona.yushangInstruction + "。" + base
+        }
+        return base
     }
 
     private func yushangPlayFile(_ file: URL, job: YushangVoiceJob, source: String, generation: UInt64) {

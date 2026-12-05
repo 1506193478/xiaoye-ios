@@ -162,6 +162,37 @@ struct YushangVoiceBasicView: View {
 
                 yushangCard {
                     VStack(alignment: .leading, spacing: 10) {
+                        yushangSectionTitle("A/B 音色对比（同一句依次朗读，挑最顺耳的）")
+                        Button {
+                            let voices = YushangVoiceSettings.yushangVoicePresets.map { $0.voiceId }
+                            YushangVoiceEngine.shared.yushangCompare(
+                                voices: voices,
+                                text: yushangPreviewText.isEmpty ? "附近发现稀有精灵，快去抓呢" : yushangPreviewText)
+                        } label: {
+                            HStack {
+                                Image(systemName: "waveform.and.magnifyingglass")
+                                Text("依次朗读全部 \(YushangVoiceSettings.yushangVoicePresets.count) 个音色")
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(yushangPalette.yushangText)
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(yushangPalette.yushangPanel)
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        Text("按上方音色列表顺序逐个播放，句子前会带「音色N」编号。")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                }
+
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
                         yushangSectionTitle("音量与冷却")
                         HStack {
                             Text("播报音量")

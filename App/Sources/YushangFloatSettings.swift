@@ -100,6 +100,38 @@ enum YushangFloatSettings {
         let labels = row.kindLabels ?? []
         return labels.contains(where: { $0.contains("炫彩") || $0.contains("异色") })
     }
+
+    // MARK: - 高级显示开关（稀有锁定卡 / 词条颜色分级）
+
+    /// 稀有锁定卡：炫彩/异色/双牌置顶常驻 + 脉冲描边
+    static var yushangLockCard: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_float_lock_card") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_lock_card") }
+    }
+
+    /// 词条颜色分级：普通白 / 双牌金 / 炫彩彩虹
+    static var yushangTierColor: Bool {
+        get { UserDefaults.standard.object(forKey: "yushang_float_tier_color") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "yushang_float_tier_color") }
+    }
+
+    /// 稀有度层级：0 普通 / 1 单牌 / 2 双牌 / 3 炫彩异色
+    static func yushangTier(_ row: FloatData.Row) -> Int {
+        if yushangIsShinyOrAlternate(row) { return 3 }
+        let labels = row.kindLabels ?? []
+        let sizeHit = labels.contains { $0.contains("大块头") || $0.contains("小不点") }
+        let voiceHit = labels.contains { $0.contains("婉转声") || $0.contains("粗嗓门") }
+        let inferred = (row.yushangIsGiant || row.yushangIsTiny) &&
+                       ((row.voice ?? 0) >= 96 || (row.voice ?? 0) <= -96)
+        if (sizeHit && voiceHit) || inferred { return 2 }
+        if row.yushangIsRare { return 1 }
+        return 0
+    }
+
+    /// 锁定卡判定：炫彩/异色/双牌
+    static func yushangIsLockWorthy(_ row: FloatData.Row) -> Bool {
+        yushangTier(row) >= 2
+    }
 }
 
 // MARK: - 设置面板

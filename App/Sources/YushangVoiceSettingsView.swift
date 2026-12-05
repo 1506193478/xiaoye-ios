@@ -8,7 +8,7 @@ struct YushangVoiceSettingsView: View {
 
     /// 分类子页
     enum YushangVoiceCategory: String, Identifiable {
-        case basic, presets, random, battle, history
+        case basic, presets, random, battle, style, watch, advanced, history
 
         var id: String { rawValue }
 
@@ -18,6 +18,9 @@ struct YushangVoiceSettingsView: View {
             case .presets: return "播报词条"
             case .random: return "随机播报"
             case .battle: return "进战斗播报"
+            case .style: return "人格与音效"
+            case .watch: return "蹲点目标"
+            case .advanced: return "高级增强"
             case .history: return "播报历史"
             }
         }
@@ -28,6 +31,9 @@ struct YushangVoiceSettingsView: View {
             case .presets: return "text.bubble"
             case .random: return "dice"
             case .battle: return "diamond"
+            case .style: return "theatermasks"
+            case .watch: return "scope"
+            case .advanced: return "sparkles"
             case .history: return "clock.arrow.circlepath"
             }
         }
@@ -38,6 +44,9 @@ struct YushangVoiceSettingsView: View {
             case .presets: return "10 项标签的开关与预设词"
             case .random: return "话术随机 · 情绪阶梯 · 连播试听"
             case .battle: return "进战斗后播报性格与稀有牌子"
+            case .style: return "播报人格 · 稀有度提示音"
+            case .watch: return "蹲精灵名与词条，命中闪烁并播报"
+            case .advanced: return "聚合播报 · 离场重播 · 锁定卡 · 颜色分级"
             case .history: return "试听结果与失败回查"
             }
         }
@@ -48,6 +57,9 @@ struct YushangVoiceSettingsView: View {
             case .presets: return .green
             case .random: return .pink
             case .battle: return .orange
+            case .style: return .indigo
+            case .watch: return .cyan
+            case .advanced: return .teal
             case .history: return .purple
             }
         }
@@ -106,7 +118,8 @@ struct YushangVoiceSettingsView: View {
                             .foregroundColor(yushangPalette.yushangTextSecondary)
                             .padding(.horizontal, 4)
 
-                        ForEach([YushangVoiceCategory.basic, .presets, .battle, .history]) { cat in
+                        ForEach([YushangVoiceCategory.basic, .presets, .random, .battle,
+                                 .style, .watch, .advanced, .history]) { cat in
                             NavigationLink {
                                 yushangDestination(cat)
                             } label: {
@@ -166,6 +179,9 @@ struct YushangVoiceSettingsView: View {
         case .presets: YushangVoicePresetsView()
         case .random: YushangVoiceRandomView()
         case .battle: YushangVoiceBattleView()
+        case .style: YushangVoiceStyleView()
+        case .watch: YushangVoiceWatchView()
+        case .advanced: YushangVoiceAdvancedView()
         case .history: YushangVoiceHistoryView()
         }
     }

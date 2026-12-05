@@ -8,14 +8,24 @@ final class YushangVoiceTrigger {
 
     private var yushangPrevTokens: Set<String> = []
     private var yushangPrevBattleToken: String?
+    private var yushangPrevWatchTokens: Set<String> = []
+    private var yushangSeenTokens: Set<String> = []
+    /// 聚合窗口：短暂缓存新出现的稀有 job，窗口结束合并播报
+    private var yushangPending: [YushangVoiceJob] = []
+    private var yushangAggregateTimer: Timer?
     private let yushangLock = NSLock()
 
     /// 关闭悬浮窗/停止采集时调用：清空去重状态，避免下次打开把旧数据当新事件播报。
     func yushangReset() {
         yushangLock.lock()
         yushangPrevTokens.removeAll(keepingCapacity: true)
+        yushangSeenTokens.removeAll(keepingCapacity: true)
         yushangPrevBattleToken = nil
+        yushangPrevWatchTokens.removeAll(keepingCapacity: true)
+        yushangPending.removeAll(keepingCapacity: true)
         yushangLock.unlock()
+        yushangAggregateTimer?.invalidate()
+        yushangAggregateTimer = nil
     }
 
     func yushangTrigger(from data: FloatData) {
@@ -27,6 +37,10 @@ final class YushangVoiceTrigger {
         for row in data.rows where row.stale != true && (row.yushangIsRare || YushangFloatSettings.yushangIsShinyOrAlternate(row)) {
             let token = Self.yushangToken(row)
             current.insert(token)
+
+            // 蹲点目标已由高优先级播报覆盖，避免同一只读两遍浪费额度
+            if YushangVoiceWatch.yushangEnabled && YushangVoiceWatch.yushangSpeak
+                && YushangVoiceWatch.yushangMatches(row) { continue }
 
             guard let kind = Self.yushangKind(row) else { continue }
             guard YushangVoiceSettings.yushangKindEnabled(kind) else { continue }
@@ -48,6 +62,7 @@ final class YushangVoiceTrigger {
                     battleJob = YushangVoiceJob(text: text, kind: .sweet,
                                                 distance: nil, token: "battle-\(bToken)",
                                                 yushangPriorityOverride: 3)
+                    battleJob?.yushangSfxTier = 3
                 }
                 yushangPrevBattleToken = bToken
             }
@@ -55,14 +70,86 @@ final class YushangVoiceTrigger {
             yushangPrevBattleToken = nil
         }
 
+        // 蹲点目标：野外行 + 龙棋士战斗，命中即最高优先级
+        var watchJobs: [YushangVoiceJob] = []
+        if YushangVoiceWatch.yushangEnabled {
+            var watchCurrent: Set<String> = []
+            for row in data.rows where row.stale != true && YushangVoiceWatch.yushangMatches(row) {
+                let token = "watch-\(Self.yushangToken(row))"
+                watchCurrent.insert(token)
+                guard !yushangPrevWatchTokens.contains(token) else { continue }
+                var job = YushangVoiceJob(text: YushangVoiceWatch.yushangText(row),
+                                          kind: .shiny, distance: row.distanceM, token: token,
+                                          yushangPriorityOverride: 3)
+                job.yushangSfxTier = 3
+                watchJobs.append(job)
+            }
+            if let battle = data.battle, YushangVoiceWatch.yushangMatches(battle) {
+                let token = "watchbattle-\(battle.baseConfId ?? 0)-\(battle.name ?? "-")"
+                watchCurrent.insert(token)
+                if !yushangPrevWatchTokens.contains(token) {
+                    var job = YushangVoiceJob(text: YushangVoiceWatch.yushangText(battle),
+                                              kind: .shiny, distance: nil, token: token,
+                                              yushangPriorityOverride: 3)
+                    job.yushangSfxTier = 3
+                    watchJobs.append(job)
+                }
+            }
+            yushangPrevWatchTokens = watchCurrent
+        }
+
         yushangLock.lock()
+        let replay = YushangVoiceSettings.yushangReplayOnReturn
         let newlyAppeared = jobs.filter { !yushangPrevTokens.contains($0.token) }
         yushangPrevTokens = current
+        // 离场重播关闭时，一旦见过就永久记住；先判定本次是否首次出现再更新集合
+        let toSpeak = replay ? newlyAppeared : newlyAppeared.filter { !yushangSeenTokens.contains($0.token) }
+        if replay {
+            // 默认：同精灵离开再进可以重播；集合只保留当前视野，离开即移除
+            yushangSeenTokens = current
+        } else {
+            yushangSeenTokens.formUnion(current)
+        }
         yushangLock.unlock()
 
         // 普通稀有先入队，战斗高优先级最后入队（会插队到队首）
-        for job in newlyAppeared { YushangVoiceEngine.shared.yushangSpeak(job) }
+        if YushangVoiceSettings.yushangAggregate, toSpeak.count > 1 {
+            yushangQueueAggregate(toSpeak)
+        } else {
+            for job in toSpeak { YushangVoiceEngine.shared.yushangSpeak(job) }
+        }
         if let battleJob { YushangVoiceEngine.shared.yushangSpeak(battleJob) }
+        if YushangVoiceWatch.yushangSpeak {
+            for job in watchJobs { YushangVoiceEngine.shared.yushangSpeak(job) }
+        }
+    }
+
+    /// 把窗口内的多条稀有合成一条播报，一次 API 调用读完。
+    private func yushangQueueAggregate(_ jobs: [YushangVoiceJob]) {
+        yushangLock.lock()
+        yushangPending.append(contentsOf: jobs)
+        yushangLock.unlock()
+        guard yushangAggregateTimer == nil else { return }
+        let window = YushangVoiceSettings.yushangAggregateWindow
+        yushangAggregateTimer = Timer.scheduledTimer(withTimeInterval: window, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.yushangLock.lock()
+            let batch = self.yushangPending
+            self.yushangPending.removeAll(keepingCapacity: true)
+            self.yushangLock.unlock()
+            self.yushangAggregateTimer = nil
+            guard !batch.isEmpty else { return }
+            let token = "aggregate-\(batch.map { $0.token }.joined(separator: "|"))"
+            // 聚合句子：最多念 3 只，超出报数量
+            let names = batch.prefix(3).map { $0.text }.joined(separator: "；")
+            let more = batch.count > 3 ? "，还有\(batch.count - 3)只" : ""
+            let text = "附近发现\(batch.count)只稀有：\(names)\(more)。"
+            let maxPriority = batch.map { $0.yushangPriorityOverride ?? $0.kind.yushangPriority }.max() ?? 1
+            var job = YushangVoiceJob(text: text, kind: .sweet, distance: batch.first?.distance,
+                                      token: token)
+            if maxPriority >= 2 { job.yushangPriorityOverride = maxPriority }
+            YushangVoiceEngine.shared.yushangSpeak(job)
+        }
     }
 
     // MARK: 标签判定

@@ -183,14 +183,23 @@ struct FloatData: Decodable {
         rows.first(where: { $0.yushangDoubleTags != nil && $0.stale != true })
     }
 
-    /// 渲染顺序：稀有置顶 → 正常 → 离屏
+    /// 渲染顺序：蹲点命中 → 锁定卡（炫彩/异色/双牌）→ 稀有置顶 → 正常 → 离屏
     var yushangSortedRows: [Row] {
         let sorted = rows.sorted { a, b in
-            let ra = a.yushangIsRare ? 0 : (a.stale == true ? 2 : 1)
-            let rb = b.yushangIsRare ? 0 : (b.stale == true ? 2 : 1)
+            let ra = yushangSortRank(a)
+            let rb = yushangSortRank(b)
             return ra < rb
         }
         return sorted
+    }
+
+    private func yushangSortRank(_ row: Row) -> Int {
+        if YushangVoiceWatch.yushangMatches(row) { return 0 }
+        if YushangFloatSettings.yushangLockCard && YushangFloatSettings.yushangIsLockWorthy(row) {
+            return 0
+        }
+        if row.yushangIsRare { return 1 }
+        return row.stale == true ? 3 : 2
     }
 
     enum FK: String, CodingKey {
@@ -1070,11 +1079,21 @@ struct FloatCanvas: View {
 
     @ViewBuilder
     private func yushangRow(_ row: FloatData.Row) -> some View {
+        let locked = YushangFloatSettings.yushangLockCard &&
+                     YushangFloatSettings.yushangIsLockWorthy(row)
+        let watchHit = YushangVoiceWatch.yushangMatches(row)
+        let tier = YushangFloatSettings.yushangTier(row)
+        let tierEnabled = YushangFloatSettings.yushangTierColor && tier >= 2
+        let tierColor: Color = tierEnabled ? yushangTierColor(row) : .clear
+        let watchColor = Color(red: 0.25, green: 0.9, blue: 1.0)
+        let highlight = locked || watchHit
+        let highlightColor: Color = watchHit ? watchColor : tierColor
         HStack(spacing: 6) {
             yushangDot(row)
             Text(row.name ?? row.key ?? "-")
-                .font(.system(size: 14, weight: row.yushangIsRare ? .semibold : .medium))
-                .foregroundColor(row.stale == true ? Color.white.opacity(0.45) : yushangText)
+                .font(.system(size: 14, weight: row.yushangIsRare || watchHit ? .semibold : .medium))
+                .foregroundColor(row.stale == true ? Color.white.opacity(0.45) :
+                                 (watchHit ? watchColor : (tierEnabled ? tierColor : yushangText)))
                 .lineLimit(1)
             if let lv = row.level {
                 Text("Lv.\(lv)")
@@ -1088,18 +1107,46 @@ struct FloatCanvas: View {
             yushangDistanceLabel(row)
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, highlight ? 2 : 0)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(highlight ? highlightColor.opacity(0.9) : Color.clear,
+                              lineWidth: highlight ? 1.5 : 0)
+                .padding(.horizontal, 10)
+        )
+        .modifier(YushangPulseModifier(active: highlight, color: highlightColor))
+    }
+
+    /// 词条颜色分级：普通白 / 双牌金 / 炫彩彩虹（取紫粉渐变首色）
+    private func yushangTierColor(_ row: FloatData.Row) -> Color {
+        switch YushangFloatSettings.yushangTier(row) {
+        case 3: return Color(red: 0.85, green: 0.45, blue: 0.95)
+        case 2: return Color(red: 1.0, green: 0.8, blue: 0.3)
+        default: return Color.clear
+        }
     }
 
     /// 标签胶囊（大块头/小不点/婉转声/粗嗓门等，H5 medalTextOf 同源）
     @ViewBuilder
     private func yushangKindLabels(_ row: FloatData.Row) -> some View {
         ForEach((row.kindLabels ?? []).prefix(3), id: \.self) { label in
+            let tier = YushangFloatSettings.yushangTier(row)
             Text(label)
                 .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(tier >= 2 ? Color.black : .white)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
-                .background(Capsule().fill(Self.yushangMedalColor(label)))
+                .background(Capsule().fill(
+                    YushangFloatSettings.yushangTierColor
+                        ? yushangTierFill(tier, label: label) : Self.yushangMedalColor(label)))
+        }
+    }
+
+    private func yushangTierFill(_ tier: Int, label: String) -> Color {
+        switch tier {
+        case 3: return Color(red: 0.85, green: 0.45, blue: 0.95)
+        case 2: return Color(red: 1.0, green: 0.8, blue: 0.3)
+        default: return Self.yushangMedalColor(label)
         }
     }
 
@@ -1166,6 +1213,37 @@ struct FloatCanvas: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
             }
         }
+    }
+}
+
+// MARK: - 稀有锁定卡脉冲描边
+
+private struct YushangPulseModifier: ViewModifier {
+    let active: Bool
+    let color: Color
+    @State private var yushangPhase = false
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: active ? color.opacity(yushangPhase ? 0.7 : 0.15) : .clear,
+                    radius: active ? (yushangPhase ? 10 : 3) : 0)
+            .onAppear {
+                guard active else { return }
+                withAnimation(Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    yushangPhase = true
+                }
+            }
+            .onChange(of: active) { newValue in
+                if newValue {
+                    withAnimation(Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                        yushangPhase = true
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        yushangPhase = false
+                    }
+                }
+            }
     }
 }
 
