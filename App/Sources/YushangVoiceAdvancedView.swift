@@ -110,19 +110,11 @@ struct YushangVoiceAdvancedView: View {
     private func yushangCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) { content() }
             .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(yushangPalette.yushangGlass)
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-            )
+            .yushangGlassCard(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func yushangSectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(yushangPalette.yushangTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        YushangSectionLabel(yushangText: text, yushangPalette: yushangPalette)
     }
 }

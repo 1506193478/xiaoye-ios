@@ -262,6 +262,15 @@ struct FloatData: Decodable {
             }
             return nil
         }
+
+        /// 性格 + 加成属性（如「急躁+速度」）；缺编号时退回性格名
+        var yushangNatureBadgeText: String? {
+            let base = yushangNatureText
+            guard let id = nature, id >= 1, id <= yushangNaturePlus.count else { return base }
+            let plus = yushangNaturePlus[id - 1]
+            if let b = base, !b.isEmpty { return "\(b)+\(plus)" }
+            return plus
+        }
     }
 
     init() {}
@@ -336,6 +345,12 @@ let yushangNatureNames = ["大胆", "固执", "调皮", "勇敢", "逞强", "稳
                           "温顺", "害羞", "慎重", "焦虑", "胆小", "急躁", "开朗", "莽撞",
                           "热情", "沉默", "忧郁", "平和", "粗心", "踏实", "平和"]
 
+/// 性格加成属性表（H5 wf 同源，1~31）：与编号表一一对应
+let yushangNaturePlus = ["物攻", "物攻", "物攻", "物攻", "物攻", "物防", "物防", "物防",
+                         "物防", "物防", "魔攻", "魔攻", "魔攻", "魔攻", "魔攻", "魔防",
+                         "魔防", "魔防", "魔防", "魔防", "速度", "速度", "速度", "速度",
+                         "速度", "生命", "生命", "生命", "生命", "生命", "速度"]
+
 // MARK: - 悬浮窗卡片视图（PiP 内容 = 活 UIView，App 内回退面板也用它）
 
 struct FloatCanvas: View {
@@ -375,17 +390,37 @@ struct FloatCanvas: View {
             if yushangFillFull {
                 // PiP：整幅同色铺满，无圆角、无边框（四角由系统裁切）
                 Rectangle().fill(yushangPalette.yushangBgTop)
+                Rectangle().fill(
+                    RadialGradient(colors: [Color.white.opacity(0.07), Color.clear],
+                                   center: .topLeading,
+                                   startRadius: 0,
+                                   endRadius: 320)
+                )
+                .allowsHitTesting(false)
             } else {
-                RoundedRectangle(cornerRadius: 18)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(
                         LinearGradient(colors: [yushangPalette.yushangBgTop,
                                                 yushangPalette.yushangBgBottom],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18)
-                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(colors: [Color.white.opacity(0.22),
+                                                        yushangPalette.yushangLine.opacity(0.40)],
+                                               startPoint: .topLeading,
+                                               endPoint: .bottomTrailing),
+                                lineWidth: 0.9)
                     )
+                    .shadow(color: Color.black.opacity(0.42), radius: 16, x: 0, y: 8)
+                // 顶部柔光：石墨底上做出玻璃厚度
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(
+                        LinearGradient(colors: [Color.white.opacity(0.06), Color.clear],
+                                       startPoint: .top, endPoint: .center)
+                    )
+                    .allowsHitTesting(false)
             }
             if yushangCompact {
                 yushangCompactBody
@@ -399,14 +434,24 @@ struct FloatCanvas: View {
                     HStack {
                         Spacer()
                         Button {
+                            YushangHaptics.yushangTap()
                             yushangOnLockToggle?()
                         } label: {
                             Image(systemName: yushangLocked ? "lock.fill" : "lock.open.fill")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(yushangLocked ? Color(red: 1.0, green: 0.8, blue: 0.25) : .white)
-                                .padding(5)
-                                .background(Circle().fill(Color.black.opacity(0.45)))
+                                .padding(6)
+                                .background(
+                                    Circle()
+                                        .fill(.ultraThinMaterial)
+                                        .overlay(Circle()
+                                            .fill(Color.black.opacity(0.28)))
+                                )
+                                .overlay(Circle()
+                                    .strokeBorder(Color.white.opacity(0.26), lineWidth: 0.7))
+                                .shadow(color: Color.black.opacity(0.35), radius: 5, x: 0, y: 2)
                         }
+                        .buttonStyle(YushangPressStyle(yushangScale: 0.86))
                         .padding(.top, 6)
                         .padding(.trailing, 8)
                     }
@@ -628,7 +673,7 @@ struct FloatCanvas: View {
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundColor(Color.white.opacity(0.6))
                 }
-                if let nat = b.yushangNatureText {
+                if let nat = b.yushangNatureBadgeText {
                     Text(nat)
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(Color(red: 1.0, green: 0.85, blue: 0.5))
@@ -636,6 +681,7 @@ struct FloatCanvas: View {
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 Spacer(minLength: 0)
             }
@@ -657,6 +703,16 @@ struct FloatCanvas: View {
                         .font(.system(size: 9))
                         .foregroundColor(Color(red: 1.0, green: 0.8, blue: 0.4))
                         .lineLimit(1)
+                }
+                ForEach((b.medals ?? []).prefix(2), id: \.self) { m in
+                    Text(m)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Self.yushangMedalColor(m)))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 Spacer(minLength: 0)
             }
@@ -774,9 +830,9 @@ struct FloatCanvas: View {
                     }
                     Spacer()
                 }
-                if b.yushangNatureText != nil || (b.medals?.isEmpty == false) {
+                if b.yushangNatureBadgeText != nil || (b.medals?.isEmpty == false) {
                     HStack(spacing: 6) {
-                        if let nat = b.yushangNatureText {
+                        if let nat = b.yushangNatureBadgeText {
                             Text(nat)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(Color.white.opacity(0.75))
@@ -1221,29 +1277,12 @@ struct FloatCanvas: View {
 private struct YushangPulseModifier: ViewModifier {
     let active: Bool
     let color: Color
-    @State private var yushangPhase = false
 
     func body(content: Content) -> some View {
+        // 固定描边光晕：脉冲会逐帧重算 shadow，PiP 活视图里明显掉帧
         content
-            .shadow(color: active ? color.opacity(yushangPhase ? 0.7 : 0.15) : .clear,
-                    radius: active ? (yushangPhase ? 10 : 3) : 0)
-            .onAppear {
-                guard active else { return }
-                withAnimation(Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                    yushangPhase = true
-                }
-            }
-            .onChange(of: active) { newValue in
-                if newValue {
-                    withAnimation(Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                        yushangPhase = true
-                    }
-                } else {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        yushangPhase = false
-                    }
-                }
-            }
+            .shadow(color: active ? color.opacity(0.55) : .clear,
+                    radius: active ? 8 : 0)
     }
 }
 

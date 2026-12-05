@@ -16,6 +16,11 @@ final class WebShell: NSObject, ObservableObject {
     private var yushangWebView: WKWebView?
     private var yushangShimInjected = false
     private var yushangLastBattleLog = ""
+    /// 结果快照限频：localStorage 大对象 JSON.parse 每秒一次会拖慢主线程
+    private var yushangLastParsePush: TimeInterval = 0
+    private let yushangParsePushInterval: TimeInterval = 4
+    /// 仅结果/试炼页可见时才搬运结果快照，避免采集期间后台反复传输大 JSON
+    private var yushangParsePushEnabled = false
 
     private var yushangThemeObserver: NSObjectProtocol?
 
@@ -254,50 +259,164 @@ extension WebShell: WKScriptMessageHandler {
         }
     }
 
-    /// 采集过程中 H5 会把解析结果写入 EXPORT_JSON / PARSED_*。
-    /// 结果页和试炼页用原生 UI 展示，这里在附近数据刷新时顺带把结果快照推给 SwiftUI。
-    private func yushangPushParseResultIfNeeded() {
+    /// 进入结果页时调用：打开 H5 实时同步（liveMode），立刻物化一次当前结果，
+    /// 再强制拉一次快照。离开时关掉，避免后台每 1.5s 重建大 JSON。
+    func yushangRefreshResultNow() {
+        yushangParsePushEnabled = true
+        yushangWebView?.evaluateJavaScript(
+            "window.__ysSetLiveMode && window.__ysSetLiveMode(true); window.__ysFlushLive && window.__ysFlushLive();",
+            completionHandler: { _, _ in
+                WebShell.shared.yushangPushParseResultIfNeeded(force: true)
+            })
+    }
+
+    /// 结果页离开后停止周期搬运
+    func yushangSetResultVisible(_ on: Bool) {
+        yushangParsePushEnabled = on
+    }
+
+    func yushangSetLiveMode(_ on: Bool) {
+        yushangWebView?.evaluateJavaScript(
+            "window.__ysSetLiveMode && window.__ysSetLiveMode(\(on ? "true" : "false"))",
+            completionHandler: nil)
+    }
+
+    /// 采集过程中 H5 把解析结果留在内存 ResultStore 里，只有解析完成才落盘；
+    /// uni 的 setStorageSync 还会把值包成 {type,data}。这里按
+    /// 内存 → uni/localStorage（解包）→ 原生 result.json 的顺序取快照。
+    /// 用 revision 门控：没变化时只回一个 {unchanged:true}，不搬运大 JSON。
+    func yushangPushParseResultIfNeeded(force: Bool = false) {
+        guard force || yushangParsePushEnabled else { return }
+        let yushangNow = Date().timeIntervalSinceReferenceDate
+        guard force || yushangNow - yushangLastParsePush >= yushangParsePushInterval else { return }
+        yushangLastParsePush = yushangNow
         let js = """
         (function(){
-          function read(k){
-            try { var v = window.localStorage.getItem(k); return v ? JSON.parse(v) : null; }
-            catch (e) { return null; }
+          try { if (window.__ysFlushLive) window.__ysFlushLive(); } catch(errFlush) {}
+          function unwrap(v){
+            if (v && typeof v === 'object' && !Array.isArray(v) && ('type' in v) && ('data' in v)) return v.data;
+            return v;
           }
-          function readObj(){
-            for (var k of ['EXPORT_JSON','PARSED_EXPORT_JSON','RESULT_JSON']) {
-              var o = read(k); if (o && typeof o === 'object') return o;
-            }
-            var raw = null;
-            try { raw = window.localStorage.getItem('EXPORT_JSON'); } catch (e) {}
-            if (raw) { try { var o2 = JSON.parse(raw); if (o2 && typeof o2 === 'object') return o2; } catch (e) {} }
+          function parseAny(v){
+            var d = unwrap(v);
+            if (typeof d === 'string') { try { return JSON.parse(d); } catch(e) { return null; } }
+            return (d && typeof d === 'object') ? d : null;
+          }
+          function readStore(k){
+            try {
+              if (window.uni && typeof uni.getStorageSync === 'function') {
+                var u = uni.getStorageSync(k);
+                if (u !== '' && u !== null && u !== undefined) {
+                  var p = parseAny(u);
+                  if (p) return p;
+                }
+              }
+            } catch(e) {}
+            try {
+              var raw = window.localStorage.getItem(k);
+              if (raw) { var p2 = parseAny(raw); if (p2) return p2; }
+            } catch(e) {}
             return null;
           }
-          var e = readObj() || {};
-          var pets = e.pets || [];
-          var boxes = e.boxes || [];
-          var eggs = e.eggs || [];
-          var handbooks = e.handbooks || [];
+          var rev = 0;
+          try { rev = (typeof window.__ysResultRev === 'function') ? (Number(window.__ysResultRev()) || 0) : 0; } catch(e) { rev = 0; }
+          if (window.__ysLastPushedRev === rev) return { unchanged: true };
+          window.__ysLastPushedRev = rev;
+          var e = null;
+          try {
+            if (typeof window.__ysGetResultJson === 'function') {
+              var mem = window.__ysGetResultJson();
+              if (mem) e = JSON.parse(mem);
+            }
+          } catch(err) { e = null; }
+          if (!e) e = readStore('EXPORT_JSON') || readStore('PARSED_EXPORT_JSON') || readStore('RESULT_JSON') || {};
+          var pets = Array.isArray(e.pets) ? e.pets : [];
+          var eggs = Array.isArray(e.eggs) ? e.eggs : [];
+          var groups = Array.isArray(e.handbooks) ? e.handbooks : [];
+          var cards = [];
+          for (var gi = 0; gi < groups.length; gi++) {
+            var g = groups[gi] || {};
+            var recs = Array.isArray(g.records) ? g.records : [];
+            for (var ri = 0; ri < recs.length; ri++) {
+              var rec = recs[ri] || {};
+              var pid = (rec.pet_base_id !== null && rec.pet_base_id !== undefined) ? rec.pet_base_id : g.handbook_id;
+              var glass = Array.isArray(rec.glass_infos) ? rec.glass_infos.length : 0;
+              var shine = Array.isArray(rec.shine_glass_infos) ? rec.shine_glass_infos.length : 0;
+              var nm = '';
+              try { nm = (typeof window.__ysPetName === 'function') ? window.__ysPetName(pid) : ''; } catch(err2) {}
+              cards.push({
+                petName: nm || ('图鉴 ' + pid),
+                cardName: (glass + shine) + ' 色卡' + (shine > 0 ? ' · 炫彩 ' + shine : '')
+              });
+            }
+          }
           return {
-            boxes: (Array.isArray(boxes) && boxes.length ? boxes : (read('PARSED_PETS_LIST') || read('PARSED_BOXES_LIST') || [])),
-            eggs: (Array.isArray(eggs) && eggs.length ? eggs : (read('PARSED_EGGS_LIST') || [])),
-            handbooks: (Array.isArray(handbooks) && handbooks.length ? handbooks : (read('PARSED_HANDBOOKS_LIST') || [])),
-            grassTrial: e.grass_trial || read('PARSED_GRASS_TRIAL') || null
+            revision: rev,
+            boxes: pets,
+            eggs: eggs,
+            handbooks: cards,
+            grassTrial: e.grass_trial || readStore('PARSED_GRASS_TRIAL') || null
           };
         })()
         """
         evaluateJavaScript(js) { result, _ in
             guard let dict = result as? [String: Any] else { return }
-            let yushangResult = YushangParseResult(
+            if (dict["unchanged"] as? Bool) == true { return }
+            var yushangResult = YushangParseResult(
                 boxes: Self.yushangArray(dict["boxes"]),
                 eggs: Self.yushangArray(dict["eggs"]),
                 handbooks: Self.yushangArray(dict["handbooks"]),
                 grassTrial: dict["grassTrial"] as? [String: Any]
             )
+            if yushangResult.boxes.isEmpty, yushangResult.eggs.isEmpty, yushangResult.handbooks.isEmpty {
+                if force, let saved = Self.yushangResultFromDisk() {
+                    // 冷启动 / 采集已结束：退回原生 result.json
+                    yushangResult = saved
+                } else {
+                    // 空快照不覆盖已有数据（H5 内存被 clear 时避免结果页闪回 0）
+                    let yushangCurrent = YushangParseResultStore.shared.current
+                    guard yushangCurrent.boxes.isEmpty,
+                          yushangCurrent.eggs.isEmpty,
+                          yushangCurrent.handbooks.isEmpty else { return }
+                }
+            }
             if yushangResult != YushangParseResultStore.shared.current {
                 YushangParseResultStore.shared.current = yushangResult
+                YushangDiag.shared.log("结果快照: 精灵\(yushangResult.boxes.count) 蛋\(yushangResult.eggs.count) 卡\(yushangResult.handbooks.count) 草层\(yushangResult.grassLayers.count)")
                 NotificationCenter.default.post(name: .yushangParseResultUpdate, object: nil)
             }
         }
+    }
+
+    /// result.json 兜底解析（saveResult 在采集完成时写入）
+    private static func yushangResultFromDisk() -> YushangParseResult? {
+        let raw = TunnelBridge.shared.loadResult()
+        guard !raw.isEmpty,
+              let data = raw.data(using: .utf8),
+              let any = try? JSONSerialization.jsonObject(with: data),
+              let obj = any as? [String: Any] else { return nil }
+        let pets = yushangArray(obj["pets"])
+        let eggs = yushangArray(obj["eggs"])
+        let groups = yushangArray(obj["handbooks"])
+        guard !pets.isEmpty || !eggs.isEmpty || !groups.isEmpty else { return nil }
+        var cards: [[String: Any]] = []
+        for group in groups {
+            let handbookId = group["handbook_id"].map { "\($0)" } ?? ""
+            let records = yushangArray(group["records"])
+            if records.isEmpty {
+                cards.append(["petName": "图鉴 \(handbookId)", "cardName": "色卡"])
+                continue
+            }
+            for record in records {
+                let petId = record["pet_base_id"].map { "\($0)" } ?? handbookId
+                let glass = (record["glass_infos"] as? [Any])?.count ?? 0
+                let shine = (record["shine_glass_infos"] as? [Any])?.count ?? 0
+                cards.append(["petName": "图鉴 \(petId)",
+                              "cardName": "\(glass + shine) 色卡" + (shine > 0 ? " · 炫彩 \(shine)" : "")])
+            }
+        }
+        return YushangParseResult(boxes: pets, eggs: eggs, handbooks: cards,
+                                  grassTrial: obj["grass_trial"] as? [String: Any])
     }
 
     private func evaluateJavaScript(_ js: String, completionHandler: @escaping (Any?, Error?) -> Void) {

@@ -93,7 +93,7 @@ struct YushangVoiceBasicView: View {
                                                 }
                                             }
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(YushangPressStyle())
                                         Spacer()
                                         Button {
                                             YushangVoiceSettings.yushangRemoveVoicePreset(preset)
@@ -106,7 +106,7 @@ struct YushangVoiceBasicView: View {
                                             Image(systemName: "xmark.circle.fill")
                                                 .foregroundColor(yushangPalette.yushangTextSecondary)
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(YushangPressStyle())
                                     }
                                     .padding(10)
                                     .background(
@@ -156,7 +156,7 @@ struct YushangVoiceBasicView: View {
                                         .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(YushangPressStyle())
                     }
                 }
 
@@ -170,7 +170,7 @@ struct YushangVoiceBasicView: View {
                                 text: yushangPreviewText.isEmpty ? "附近发现稀有精灵，快去抓呢" : yushangPreviewText)
                         } label: {
                             HStack {
-                                Image(systemName: "waveform.and.magnifyingglass")
+                                Image(systemName: "waveform")
                                 Text("依次朗读全部 \(YushangVoiceSettings.yushangVoicePresets.count) 个音色")
                             }
                             .font(.system(size: 15, weight: .semibold))
@@ -184,7 +184,7 @@ struct YushangVoiceBasicView: View {
                                         .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(YushangPressStyle())
                         Text("按上方音色列表顺序逐个播放，句子前会带「音色N」编号。")
                             .font(.system(size: 12))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
@@ -238,20 +238,12 @@ struct YushangVoiceBasicView: View {
             content()
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(yushangPalette.yushangGlass)
-                .overlay(RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-        )
+        .yushangGlassCard(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func yushangSectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(yushangPalette.yushangTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        YushangSectionLabel(yushangText: text, yushangPalette: yushangPalette)
     }
 }
 
@@ -430,7 +422,7 @@ struct YushangVoiceRandomView: View {
                                         .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(YushangPressStyle())
                         .disabled(yushangTesting)
                         Text("连播按当前随机强度生成；固定模式下按词条模板逐句播放。")
                             .font(.system(size: 12))
@@ -460,20 +452,12 @@ struct YushangVoiceRandomView: View {
     private func yushangCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) { content() }
             .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(yushangPalette.yushangGlass)
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-            )
+            .yushangGlassCard(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func yushangSectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(yushangPalette.yushangTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        YushangSectionLabel(yushangText: text, yushangPalette: yushangPalette)
     }
 }
 

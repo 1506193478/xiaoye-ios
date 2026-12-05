@@ -24,13 +24,10 @@ enum YushangHaptics {
 
 // MARK: - 极光背景
 
-/// 渐变极光背景：底色 + 三团缓慢漂移的柔光 + 顶部高光。
-/// 尊重「减弱动态效果」，开启时静态呈现。
+/// 静态极光背景：底色 + 三团柔光 + 顶部高光，不做漂移动画，避免整屏逐帧重绘拖低帧率。
 struct YushangAuroraBackground: View {
     @ObservedObject private var theme = YushangTheme.shared
     @ObservedObject private var yushangBackdrop = YushangBackdropStore.shared
-    @Environment(\.accessibilityReduceMotion) private var yushangReduceMotion
-    @State private var yushangDrift: CGFloat = 0
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
 
@@ -57,8 +54,7 @@ struct YushangAuroraBackground: View {
                                    endPoint: .bottom)
                     yushangGlow(yushangWarm, dark: yushangDark, strength: 0.20)
                         .frame(width: yushangW * 1.1, height: yushangW * 1.1)
-                        .offset(x: -yushangW * 0.28 + sin(yushangDrift) * 24,
-                                y: -yushangH * 0.24 + cos(yushangDrift) * 18)
+                        .offset(x: -yushangW * 0.28, y: -yushangH * 0.24)
                 } else {
                     LinearGradient(colors: yushangPreset.yushangColors(dark: yushangDark),
                                    startPoint: .topLeading,
@@ -66,19 +62,16 @@ struct YushangAuroraBackground: View {
 
                     yushangGlow(yushangWarm, dark: yushangDark, strength: 0.30)
                         .frame(width: yushangW * 1.15, height: yushangW * 1.15)
-                        .offset(x: -yushangW * 0.30 + sin(yushangDrift) * 26,
-                                y: -yushangH * 0.26 + cos(yushangDrift) * 20)
+                        .offset(x: -yushangW * 0.30, y: -yushangH * 0.26)
 
                     yushangGlow(yushangCool, dark: yushangDark, strength: 0.20)
                         .frame(width: yushangW * 1.0, height: yushangW * 1.0)
-                        .offset(x: yushangW * 0.36 + cos(yushangDrift * 0.8) * 22,
-                                y: -yushangH * 0.02 + sin(yushangDrift * 0.9) * 26)
+                        .offset(x: yushangW * 0.36, y: -yushangH * 0.02)
 
                     yushangGlow(Color(red: 0.72, green: 0.52, blue: 0.46),
                                 dark: yushangDark, strength: 0.16)
                         .frame(width: yushangW * 0.95, height: yushangW * 0.95)
-                        .offset(x: -yushangW * 0.10 + sin(yushangDrift * 0.7) * 30,
-                                y: yushangH * 0.40 + cos(yushangDrift * 0.6) * 18)
+                        .offset(x: -yushangW * 0.10, y: yushangH * 0.40)
                 }
 
                 // 顶部高光，让玻璃卡边缘更透
@@ -89,12 +82,6 @@ struct YushangAuroraBackground: View {
             }
             .ignoresSafeArea()
         }
-        .onAppear {
-            guard !yushangReduceMotion else { return }
-            withAnimation(.easeInOut(duration: 16).repeatForever(autoreverses: true)) {
-                yushangDrift = .pi
-            }
-        }
     }
 
     private func yushangGlow(_ color: Color, dark: Bool, strength: Double) -> some View {
@@ -103,8 +90,7 @@ struct YushangAuroraBackground: View {
                                           color.opacity(0)],
                                  center: .center,
                                  startRadius: 0,
-                                 endRadius: 240))
-            .blur(radius: 46)
+                                 endRadius: 320))
     }
 }
 
@@ -123,7 +109,13 @@ struct YushangGlassCardModifier: ViewModifier {
         content
             .background(
                 ZStack {
-                    shape.fill(.ultraThinMaterial)
+                    // 用半透明渐变代替实时材质：视觉接近，滚动时不再逐帧重算模糊
+                    shape.fill(
+                        LinearGradient(colors: [theme.yushangPalette.yushangPanel.opacity(yushangDark ? 0.72 : 0.82),
+                                                theme.yushangPalette.yushangPanelAlt.opacity(yushangDark ? 0.55 : 0.64)],
+                                       startPoint: .topLeading,
+                                       endPoint: .bottomTrailing)
+                    )
                     if let yushangTint {
                         shape.fill(
                             LinearGradient(colors: [yushangTint.opacity(yushangDark ? 0.22 : 0.16),
@@ -152,8 +144,8 @@ struct YushangGlassCardModifier: ViewModifier {
             .overlay(
                 shape.strokeBorder(theme.yushangPalette.yushangLine.opacity(0.45), lineWidth: 0.6)
             )
-            .shadow(color: theme.yushangPalette.yushangShadow.opacity(yushangDark ? 0.55 : 0.22),
-                    radius: 18, x: 0, y: 10)
+            .shadow(color: theme.yushangPalette.yushangShadow.opacity(yushangDark ? 0.45 : 0.18),
+                    radius: 10, x: 0, y: 6)
     }
 }
 
@@ -270,7 +262,8 @@ struct YushangShimmerTitle: View {
         }
         .onAppear {
             guard !yushangReduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: false)) {
+            // 只扫两遍：持续 repeatForever 会让标题文字逐帧重新栅格化，明显掉帧
+            withAnimation(.easeInOut(duration: 2.4).repeatCount(2, autoreverses: false)) {
                 yushangSweep = true
             }
         }
@@ -334,7 +327,7 @@ struct YushangVoiceOrb: View {
     var body: some View {
         ZStack {
             if yushangActive && !yushangReduceMotion {
-                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { yushangContext in
+                TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { yushangContext in
                     let yushangTime = yushangContext.date.timeIntervalSinceReferenceDate
                     ZStack {
                         ForEach(0..<3) { yushangIndex in

@@ -7,6 +7,7 @@ struct YushangVoiceStyleView: View {
     @State private var yushangPersonaOn = YushangVoiceSettings.yushangPersonaEnabled
     @State private var yushangPersona = YushangVoiceSettings.yushangPersona
     @State private var yushangSfxOn = YushangVoiceSettings.yushangSfxEnabled
+    @Namespace private var yushangPersonaNS
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
 
@@ -27,7 +28,10 @@ struct YushangVoiceStyleView: View {
 
                         ForEach(YushangVoicePersona.allCases) { persona in
                             Button {
-                                yushangPersona = persona
+                                YushangHaptics.yushangTap()
+                                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                    yushangPersona = persona
+                                }
                                 YushangVoiceSettings.yushangPersona = persona
                             } label: {
                                 HStack(spacing: 10) {
@@ -48,13 +52,26 @@ struct YushangVoiceStyleView: View {
                                 }
                                 .padding(10)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(yushangPersona == persona
-                                              ? yushangPalette.yushangAccent.opacity(0.12)
-                                              : yushangPalette.yushangPanel)
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(yushangPalette.yushangPanel.opacity(0.65))
+                                        if yushangPersona == persona {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(LinearGradient(
+                                                    colors: [yushangPalette.yushangAccent.opacity(0.22),
+                                                             yushangPalette.yushangAccent.opacity(0.04)],
+                                                    startPoint: .leading,
+                                                    endPoint: .trailing))
+                                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .strokeBorder(yushangPalette.yushangAccent.opacity(0.35),
+                                                                  lineWidth: 0.8))
+                                                .matchedGeometryEffect(id: "yushangPersonaSel",
+                                                                       in: yushangPersonaNS)
+                                        }
+                                    }
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(YushangPressStyle())
                             .disabled(!yushangPersonaOn)
                             .opacity(yushangPersonaOn ? 1 : 0.5)
                         }
@@ -72,13 +89,18 @@ struct YushangVoiceStyleView: View {
                             .frame(maxWidth: .infinity)
                             .padding(10)
                             .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(yushangPalette.yushangPanel)
-                                    .overlay(RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(LinearGradient(
+                                        colors: [yushangPalette.yushangAccent.opacity(0.22),
+                                                 yushangPalette.yushangPanel.opacity(0.7)],
+                                        startPoint: .top,
+                                        endPoint: .bottom))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(yushangPalette.yushangAccent.opacity(0.28),
+                                                      lineWidth: 0.8))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(YushangPressStyle())
                         .disabled(!yushangPersonaOn)
                     }
                 }
@@ -122,15 +144,19 @@ struct YushangVoiceStyleView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(yushangPalette.yushangText)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
                 .background(
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(yushangPalette.yushangPanel)
-                        .overlay(RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [yushangPalette.yushangAccent.opacity(tier == 3 ? 0.22 : 0.10),
+                                     yushangPalette.yushangPanel.opacity(0.7)],
+                            startPoint: .top,
+                            endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(YushangPressStyle())
     }
 }
 
@@ -165,10 +191,10 @@ struct YushangVoiceWatchView: View {
                             .frame(height: 64)
                             .font(.system(size: 14))
                             .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 8)
-                                .fill(yushangPalette.yushangPanelAlt))
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(yushangPalette.yushangPanel.opacity(0.6)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                             .onChange(of: yushangNames) {
                                 YushangVoiceWatch.yushangNames = $0
                             }
@@ -181,10 +207,10 @@ struct YushangVoiceWatchView: View {
                             .frame(height: 64)
                             .font(.system(size: 14))
                             .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 8)
-                                .fill(yushangPalette.yushangPanelAlt))
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(yushangPalette.yushangPanel.opacity(0.6)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                             .onChange(of: yushangTags) {
                                 YushangVoiceWatch.yushangTags = $0
                             }
@@ -210,10 +236,10 @@ struct YushangVoiceWatchView: View {
                             .frame(height: 64)
                             .font(.system(size: 14))
                             .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 8)
-                                .fill(yushangPalette.yushangPanelAlt))
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(yushangPalette.yushangPanel.opacity(0.6)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                             .onChange(of: yushangTemplate) {
                                 YushangVoiceWatch.yushangTemplate = $0
                             }
@@ -237,13 +263,18 @@ struct YushangVoiceWatchView: View {
                             .frame(maxWidth: .infinity)
                             .padding(10)
                             .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(yushangPalette.yushangPanel)
-                                    .overlay(RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(LinearGradient(
+                                        colors: [yushangPalette.yushangAccent.opacity(0.22),
+                                                 yushangPalette.yushangPanel.opacity(0.7)],
+                                        startPoint: .top,
+                                        endPoint: .bottom))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(yushangPalette.yushangAccent.opacity(0.28),
+                                                      lineWidth: 0.8))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(YushangPressStyle())
                     }
                 }
 
@@ -263,17 +294,9 @@ private func yushangStyleCard<Content: View>(_ palette: YushangPalette,
                                              @ViewBuilder _ content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 10) { content() }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(palette.yushangGlass)
-                .overlay(RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(palette.yushangLine, lineWidth: 1))
-        )
+        .yushangGlassCard(cornerRadius: 18)
 }
 
 private func yushangStyleTitle(_ text: String, _ palette: YushangPalette) -> some View {
-    Text(text)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundColor(palette.yushangTextSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    YushangSectionLabel(yushangText: text, yushangPalette: palette)
 }

@@ -165,51 +165,54 @@ struct YushangFloatSettingsView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [yushangPalette.yushangBgTop, yushangPalette.yushangBgBottom],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            YushangAuroraBackground()
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("设置")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(yushangPalette.yushangText)
+                    VStack(alignment: .leading, spacing: 3) {
+                        YushangShimmerTitle(yushangText: "设置",
+                                            yushangSize: 26,
+                                            yushangColor: yushangPalette.yushangText,
+                                            yushangHighlight: yushangPalette.yushangAccent)
                         Text("外观 · 悬浮窗 · 通知")
                             .font(.system(size: 12))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
                     }
                     Spacer()
                     Button {
+                        YushangHaptics.yushangSoft()
                         yushangDismiss()
                     } label: {
                         Text("完成")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(yushangPalette.yushangText)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule()
-                                    .fill(yushangPalette.yushangGlass)
-                                    .overlay(Capsule().strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                Capsule(style: .continuous)
+                                    .fill(LinearGradient(
+                                        colors: [yushangPalette.yushangAccent.opacity(0.22),
+                                                 yushangPalette.yushangPanel.opacity(0.8)],
+                                        startPoint: .top,
+                                        endPoint: .bottom))
+                                    .overlay(Capsule(style: .continuous)
+                                        .strokeBorder(yushangPalette.yushangAccent.opacity(0.3),
+                                                      lineWidth: 0.8))
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(YushangPressStyle())
                 }
                 .padding(.top, 18)
 
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
                         yushangCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 yushangSectionTitle("外观")
-                                Picker("外观模式", selection: yushangAppearanceBinding) {
-                                    ForEach(YushangAppearance.allCases) { item in
-                                        Text(item.yushangTitle).tag(item)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                                .tint(yushangPalette.yushangAccent)
+                                YushangGlassSegmented(
+                                    yushangOptions: YushangAppearance.allCases.map { ($0, $0.yushangTitle) },
+                                    yushangValue: yushangAppearanceBinding,
+                                    yushangPalette: yushangPalette)
 
                                 Text("跟随系统会随系统深浅色自动切换；手动选择会覆盖系统设置。原生界面与控制台同步生效。")
                                     .font(.system(size: 12))
@@ -256,10 +259,14 @@ struct YushangFloatSettingsView: View {
                                     .foregroundColor(yushangPalette.yushangText)
                                     .padding(12)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .fill(yushangPalette.yushangPanel)
-                                            .overlay(RoundedRectangle(cornerRadius: 12)
-                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(LinearGradient(
+                                                colors: [yushangPalette.yushangAccent.opacity(0.12),
+                                                         yushangPalette.yushangPanel.opacity(0.75)],
+                                                startPoint: .leading,
+                                                endPoint: .trailing))
+                                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                                     )
                                 }
                                 Button {
@@ -275,10 +282,14 @@ struct YushangFloatSettingsView: View {
                                     .foregroundColor(yushangPalette.yushangText)
                                     .padding(12)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .fill(yushangPalette.yushangPanel)
-                                            .overlay(RoundedRectangle(cornerRadius: 12)
-                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(LinearGradient(
+                                                colors: [yushangPalette.yushangAccent.opacity(0.12),
+                                                         yushangPalette.yushangPanel.opacity(0.75)],
+                                                startPoint: .leading,
+                                                endPoint: .trailing))
+                                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 0.8))
                                     )
                                 }
                             }
@@ -387,20 +398,12 @@ struct YushangFloatSettingsView: View {
             content()
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(yushangPalette.yushangGlass)
-                .overlay(RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-        )
+        .yushangGlassCard(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func yushangSectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(yushangPalette.yushangTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        YushangSectionLabel(yushangText: text, yushangPalette: yushangPalette)
     }
 
     /// 叠卡选择器：1~9 每个数字一张卡，点选高亮
@@ -409,7 +412,10 @@ struct YushangFloatSettingsView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
             ForEach(1...9, id: \.self) { n in
                 Button {
-                    yushangMaxRows = n
+                    YushangHaptics.yushangTap()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.75)) {
+                        yushangMaxRows = n
+                    }
                 } label: {
                     Text("\(n)")
                         .font(.system(size: 15, weight: .bold, design: .monospaced))
@@ -419,18 +425,26 @@ struct YushangFloatSettingsView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
                         .background(
-                            RoundedRectangle(cornerRadius: 10)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(n == yushangMaxRows
-                                      ? AnyShapeStyle(yushangPalette.yushangAccent)
-                                      : AnyShapeStyle(yushangPalette.yushangPanelAlt))
-                                .overlay(RoundedRectangle(cornerRadius: 10)
+                                      ? AnyShapeStyle(LinearGradient(
+                                            colors: [yushangPalette.yushangAccent,
+                                                     yushangPalette.yushangAccent.opacity(0.72)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing))
+                                      : AnyShapeStyle(yushangPalette.yushangPanelAlt.opacity(0.8)))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(n == yushangMaxRows
-                                                  ? yushangPalette.yushangLine
+                                                  ? Color.white.opacity(0.35)
                                                   : yushangPalette.yushangLine.opacity(0.6),
-                                                  lineWidth: 1))
+                                                  lineWidth: 0.8))
                         )
+                        .shadow(color: n == yushangMaxRows
+                                ? yushangPalette.yushangAccent.opacity(0.35)
+                                : Color.clear,
+                                radius: 8, x: 0, y: 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(YushangPressStyle(yushangScale: 0.9))
             }
         }
     }
@@ -443,12 +457,13 @@ struct YushangFloatSettingsView: View {
                 .foregroundColor(yushangPalette.yushangText)
         }
         .tint(yushangPalette.yushangAccent)
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(yushangPalette.yushangPanel)
-                .overlay(RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(yushangPalette.yushangPanel.opacity(0.7))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(yushangPalette.yushangLine.opacity(0.8), lineWidth: 0.8))
         )
     }
 }
@@ -478,40 +493,37 @@ struct YushangDiagnosticLogView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [yushangPalette.yushangBgTop, yushangPalette.yushangBgBottom],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            YushangAuroraBackground()
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("详细日志")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(yushangPalette.yushangText)
+                        YushangShimmerTitle(yushangText: "详细日志",
+                                            yushangSize: 22,
+                                            yushangColor: yushangPalette.yushangText,
+                                            yushangHighlight: yushangPalette.yushangAccent)
                         Text("完整诊断文本 · 可复制或导出")
                             .font(.system(size: 12))
                             .foregroundColor(yushangPalette.yushangTextSecondary)
                     }
                     Spacer()
                     Button {
+                        YushangHaptics.yushangTap()
                         yushangDismiss()
                     } label: {
                         Text("完成")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(yushangPalette.yushangText)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(yushangPalette.yushangGlass)
-                                    .overlay(Capsule().strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                            )
+                            .yushangGlassCard(cornerRadius: 14)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(YushangPressStyle(yushangScale: 0.92))
                 }
 
                 HStack(spacing: 10) {
                     Button {
+                        YushangHaptics.yushangSuccess()
                         UIPasteboard.general.string = yushangLogText
                         yushangCopied = true
                         yushangCopyNotice = true
@@ -525,17 +537,27 @@ struct YushangDiagnosticLogView: View {
                             Text(yushangCopied ? "已复制" : "复制")
                         }
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(yushangPalette.yushangText)
+                        .foregroundColor(theme.yushangIsDark
+                                         ? yushangPalette.yushangBgBottom
+                                         : .white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)
                         .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(yushangPalette.yushangPanel)
-                                .overlay(RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(LinearGradient(colors: [yushangPalette.yushangAccent,
+                                                              yushangPalette.yushangAccent.opacity(0.72)],
+                                                     startPoint: .topLeading,
+                                                     endPoint: .bottomTrailing))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.26), lineWidth: 0.8))
+                                .shadow(color: yushangPalette.yushangAccent.opacity(0.30),
+                                        radius: 10, x: 0, y: 5)
                         )
                     }
+                    .buttonStyle(YushangPressStyle())
+
                     Button {
+                        YushangHaptics.yushangTap()
                         diag.yushangExportLogFile()
                     } label: {
                         HStack {
@@ -546,14 +568,12 @@ struct YushangDiagnosticLogView: View {
                         .foregroundColor(yushangPalette.yushangText)
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(yushangPalette.yushangPanel)
-                                .overlay(RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                        )
+                        .yushangGlassCard(cornerRadius: 14)
                     }
+                    .buttonStyle(YushangPressStyle())
+
                     Button {
+                        YushangHaptics.yushangSoft()
                         diag.clear()
                         yushangCopied = false
                         yushangLoadLog()
@@ -567,12 +587,14 @@ struct YushangDiagnosticLogView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)
                         .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(yushangPalette.yushangPanel)
-                                .overlay(RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(yushangPalette.yushangDanger.opacity(0.4), lineWidth: 1))
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(yushangPalette.yushangDanger.opacity(0.12))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(yushangPalette.yushangDanger.opacity(0.42),
+                                                  lineWidth: 0.8))
                         )
                     }
+                    .buttonStyle(YushangPressStyle())
                 }
 
                 ScrollView {
@@ -585,12 +607,8 @@ struct YushangDiagnosticLogView: View {
                         }
                     }
                     .padding(12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(yushangPalette.yushangLogBackground)
-                            .overlay(RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
-                    )
+                    .yushangGlassCard(cornerRadius: 16,
+                                      tint: yushangPalette.yushangLogBackground)
                 }
                 if yushangCopyNotice {
                     Text("已复制到剪贴板")

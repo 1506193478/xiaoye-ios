@@ -218,6 +218,8 @@ final class TunnelBridge {
 
     private func yushangTick() {
         WebShell.shared.tick()
+        // 结果快照刷新不能只靠附近数据变化驱动（内容不变时 floatData 不推）
+        WebShell.shared.yushangPushParseResultIfNeeded()
     }
 
     // MARK: result.json 存取（renderer saveResult/loadResult 的原生兜底）
