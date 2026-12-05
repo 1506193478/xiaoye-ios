@@ -1302,6 +1302,8 @@ final class FloatPiPController: NSObject, ObservableObject {
     private(set) var currentData = FloatData()
     /// 最近一次原始上游数据（设置变更时基于它重新过滤，避免只显示稀有要等下次推送）
     private var yushangRawData = FloatData()
+    /// 上一帧原始数据签名：H5 每秒都会推同一份数据，未变化时不再触发 SwiftUI 整树重绘
+    private var yushangLastRawSignature = ""
 
     /// PiP 内容尺寸：高度来自设置（记忆），宽度按 16:9
     static var yushangContentSize: CGSize { YushangFloatSettings.yushangCardSize }
@@ -1419,10 +1421,21 @@ final class FloatPiPController: NSObject, ObservableObject {
 
     // MARK: 数据入口（设置面板已应用变换）
 
-    func update(from dict: [String: Any]) {
-        guard JSONSerialization.isValidJSONObject(dict),
-              let data = try? JSONSerialization.data(withJSONObject: dict),
-              let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return }
+    /// 返回是否真的产生了变化；未变化时调用方不要发通知，避免每秒重绘整个界面。
+    @discardableResult
+    func update(from dict: [String: Any]) -> Bool {
+        // H5 每秒都会带上新的 at 时间戳，直接比原始 JSON 永远不相等；
+        // 先剔除易变字段再算签名，内容真没变就不触发整树重绘。
+        var yushangStable = dict
+        for yushangKey in ["at", "ts", "timestamp", "updatedAt", "updated_at", "time"] {
+            yushangStable.removeValue(forKey: yushangKey)
+        }
+        guard JSONSerialization.isValidJSONObject(yushangStable),
+              let data = try? JSONSerialization.data(withJSONObject: yushangStable, options: [.sortedKeys]),
+              let signature = String(data: data, encoding: .utf8) else { return false }
+        if signature == yushangLastRawSignature { return false }
+        guard let parsed = try? JSONDecoder().decode(FloatData.self, from: data) else { return false }
+        yushangLastRawSignature = signature
         let applied = YushangFloatSettings.yushangApply(parsed)
         yushangRawData = parsed
         currentData = applied
@@ -1440,6 +1453,7 @@ final class FloatPiPController: NSObject, ObservableObject {
             guard let self else { return }
             self.yushangRebuildCards()
         }
+        return true
     }
 
     /// 设置面板改动后调用：活视图重刷 + 尺寸同步（高度滑条即时生效）
@@ -1448,6 +1462,7 @@ final class FloatPiPController: NSObject, ObservableObject {
             guard let self else { return }
             // 基于最新原始数据重新应用设置（只显示稀有等开关立即生效）
             self.currentData = YushangFloatSettings.yushangApply(self.yushangRawData)
+            NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
             let size = Self.yushangContentSize
             self.yushangRebuildCards()
             self.yushangHosting?.view.frame = CGRect(origin: .zero, size: size)
@@ -1501,6 +1516,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         // 每次开启都从空数据开始，杜绝上次残留触发语音播报
         yushangRawData = FloatData()
         currentData = FloatData()
+        yushangLastRawSignature = ""
         YushangVoiceTrigger.shared.yushangReset()
         YushangVoiceEngine.shared.yushangReset()
 
@@ -1641,6 +1657,7 @@ final class FloatPiPController: NSObject, ObservableObject {
         // 清空悬浮窗数据与语音去重，避免下次打开重放上次数据、浪费播报额度
         yushangRawData = FloatData()
         currentData = FloatData()
+        yushangLastRawSignature = ""
         YushangVoiceTrigger.shared.yushangReset()
         YushangVoiceEngine.shared.yushangReset()
         isActive = false

@@ -624,3 +624,88 @@ struct YushangPhotoPicker: UIViewControllerRepresentable {
         }
     }
 }
+
+// MARK: - 远程图标（精灵头像 / 蛋 / 色卡）
+
+/// 图标缓存：内存 NSCache + 磁盘 URLCache。滚动列表时不重复下载，也不会闪白。
+final class YushangIconCache {
+    static let shared = YushangIconCache()
+
+    private let yushangMemory = NSCache<NSURL, UIImage>()
+    private let yushangSession: URLSession
+
+    private init() {
+        let yushangConfig = URLSessionConfiguration.default
+        yushangConfig.requestCachePolicy = .returnCacheDataElseLoad
+        yushangConfig.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024,
+                                          diskCapacity: 128 * 1024 * 1024,
+                                          diskPath: "yushang_icons")
+        yushangSession = URLSession(configuration: yushangConfig)
+        yushangMemory.countLimit = 500
+    }
+
+    func yushangCached(_ url: URL) -> UIImage? {
+        yushangMemory.object(forKey: url as NSURL)
+    }
+
+    func yushangLoad(_ url: URL, completion: @escaping (UIImage?) -> Void) {
+        if let yushangHit = yushangCached(url) {
+            completion(yushangHit)
+            return
+        }
+        yushangSession.dataTask(with: url) { [weak self] data, _, _ in
+            let yushangImage = data.flatMap { UIImage(data: $0) }
+            if let yushangImage {
+                self?.yushangMemory.setObject(yushangImage, forKey: url as NSURL)
+            }
+            DispatchQueue.main.async { completion(yushangImage) }
+        }.resume()
+    }
+}
+
+/// 固定尺寸的远程图标；加载失败或未命中时显示 SF Symbol 兜底，避免行高跳动。
+struct YushangRemoteIcon: View {
+    let yushangURL: URL?
+    let yushangTint: Color
+    let yushangFallback: String
+    var yushangSize: CGFloat = 40
+
+    @State private var yushangImage: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: yushangSize * 0.28, style: .continuous)
+                .fill(yushangTint.opacity(0.12))
+            RoundedRectangle(cornerRadius: yushangSize * 0.28, style: .continuous)
+                .strokeBorder(yushangTint.opacity(0.22), lineWidth: 0.6)
+            if let yushangImage {
+                Image(uiImage: yushangImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(2)
+            } else {
+                Image(systemName: yushangFallback)
+                    .font(.system(size: yushangSize * 0.4, weight: .semibold))
+                    .foregroundColor(yushangTint.opacity(0.55))
+            }
+        }
+        .frame(width: yushangSize, height: yushangSize)
+        .onAppear { yushangLoadIfNeeded() }
+        .onChange(of: yushangURL) { _ in
+            yushangImage = nil
+            yushangLoadIfNeeded()
+        }
+    }
+
+    private func yushangLoadIfNeeded() {
+        guard yushangImage == nil, let yushangURL else { return }
+        if let yushangHit = YushangIconCache.shared.yushangCached(yushangURL) {
+            yushangImage = yushangHit
+            return
+        }
+        YushangIconCache.shared.yushangLoad(yushangURL) { yushangLoaded in
+            if let yushangLoaded { yushangImage = yushangLoaded }
+        }
+    }
+}

@@ -244,8 +244,10 @@ extension WebShell: WKScriptMessageHandler {
                 } else if yushangLastBattleLog != "none" {
                     yushangLastBattleLog = "none"
                 }
-                FloatPiPController.shared.update(from: dict)
-                NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
+                // 只在数据真正变化时通知：H5 每秒推同一份数据，无变化还发通知会让整棵界面每秒重绘
+                if FloatPiPController.shared.update(from: dict) {
+                    NotificationCenter.default.post(name: .yushangFloatUpdate, object: nil)
+                }
                 self.yushangPushParseResultIfNeeded()
             }
         case "ysNative":
@@ -330,8 +332,31 @@ extension WebShell: WKScriptMessageHandler {
             }
           } catch(err) { e = null; }
           if (!e) e = readStore('EXPORT_JSON') || readStore('PARSED_EXPORT_JSON') || readStore('RESULT_JSON') || {};
-          var pets = Array.isArray(e.pets) ? e.pets : [];
-          var eggs = Array.isArray(e.eggs) ? e.eggs : [];
+          // 图标 URL：优先用 H5 已算好的 icon_url；缺失时按 base_id 现拼（异色走 icon_yise.png）
+          function iconOf(o){
+            if (!o || typeof o !== 'object') return '';
+            var direct = o.iconUrl || o.icon_url || '';
+            if (direct) return direct;
+            var b = o.base_id || o.base_conf_id || o.conf_id || o.pet_base_id || o.petConfId || o.pet_conf_id || o.petId || 0;
+            var n = Number(b) || 0;
+            if (n >= 100000) n = Math.floor(n / 1000);
+            if (!(n > 0)) return '';
+            var shiny = !!(o.is_shiny || o.isShiny);
+            return 'https://game.gtimg.cn/images/rocom/rocodata/jingling/' + n + '/' + (shiny ? 'icon_yise.png' : 'icon.png');
+          }
+          function withIcon(list){
+            var out = [];
+            for (var i = 0; i < list.length; i++) {
+              var it = list[i];
+              if (!it || typeof it !== 'object') continue;
+              var url = iconOf(it);
+              if (url) it.iconUrl = url;
+              out.push(it);
+            }
+            return out;
+          }
+          var pets = withIcon(Array.isArray(e.pets) ? e.pets : []);
+          var eggs = withIcon(Array.isArray(e.eggs) ? e.eggs : []);
           var groups = Array.isArray(e.handbooks) ? e.handbooks : [];
           var cards = [];
           for (var gi = 0; gi < groups.length; gi++) {
@@ -344,9 +369,13 @@ extension WebShell: WKScriptMessageHandler {
               var shine = Array.isArray(rec.shine_glass_infos) ? rec.shine_glass_infos.length : 0;
               var nm = '';
               try { nm = (typeof window.__ysPetName === 'function') ? window.__ysPetName(pid) : ''; } catch(err2) {}
+              var cardShiny = shine > 0;
               cards.push({
                 petName: nm || ('图鉴 ' + pid),
-                cardName: (glass + shine) + ' 色卡' + (shine > 0 ? ' · 炫彩 ' + shine : '')
+                cardName: (glass + shine) + ' 色卡' + (cardShiny ? ' · 炫彩 ' + shine : ''),
+                baseId: pid,
+                shiny: cardShiny,
+                iconUrl: iconOf({ pet_base_id: pid, is_shiny: cardShiny })
               });
             }
           }
@@ -404,18 +433,28 @@ extension WebShell: WKScriptMessageHandler {
             let handbookId = group["handbook_id"].map { "\($0)" } ?? ""
             let records = yushangArray(group["records"])
             if records.isEmpty {
-                cards.append(["petName": "图鉴 \(handbookId)", "cardName": "色卡"])
+                cards.append(["petName": "图鉴 \(handbookId)",
+                              "cardName": "色卡",
+                              "baseId": handbookId,
+                              "shiny": false,
+                              "iconUrl": Self.yushangIconURL(["pet_base_id": handbookId])])
                 continue
             }
             for record in records {
                 let petId = record["pet_base_id"].map { "\($0)" } ?? handbookId
                 let glass = (record["glass_infos"] as? [Any])?.count ?? 0
                 let shine = (record["shine_glass_infos"] as? [Any])?.count ?? 0
+                let cardShiny = shine > 0
                 cards.append(["petName": "图鉴 \(petId)",
-                              "cardName": "\(glass + shine) 色卡" + (shine > 0 ? " · 炫彩 \(shine)" : "")])
+                              "cardName": "\(glass + shine) 色卡" + (cardShiny ? " · 炫彩 \(shine)" : ""),
+                              "baseId": petId,
+                              "shiny": cardShiny,
+                              "iconUrl": Self.yushangIconURL(["pet_base_id": petId, "shiny": cardShiny])])
             }
         }
-        return YushangParseResult(boxes: pets, eggs: eggs, handbooks: cards,
+        return YushangParseResult(boxes: pets.map { Self.yushangAttachIcon($0) },
+                                  eggs: eggs.map { Self.yushangAttachIcon($0) },
+                                  handbooks: cards,
                                   grassTrial: obj["grass_trial"] as? [String: Any])
     }
 
@@ -426,6 +465,29 @@ extension WebShell: WKScriptMessageHandler {
     private static func yushangArray(_ value: Any?) -> [[String: Any]] {
         guard let array = value as? [Any] else { return [] }
         return array.compactMap { $0 as? [String: Any] }
+    }
+
+    /// 由 base_id / pet_base_id 拼精灵头像；异色走 icon_yise.png
+    private static func yushangIconURL(_ item: [String: Any]) -> String {
+        let direct = YushangParseResult.yushangString(item["iconUrl"] ?? item["icon_url"])
+        if !direct.isEmpty { return direct }
+        var value = Int(YushangParseResult.yushangDouble(
+            item["base_id"] ?? item["base_conf_id"] ?? item["conf_id"] ?? item["pet_base_id"]
+                ?? item["petConfId"] ?? item["pet_conf_id"] ?? item["petId"]))
+        if value >= 100_000 { value /= 1000 }
+        guard value > 0 else { return "" }
+        let shiny = (item["shiny"] as? Bool) == true
+            || (item["is_shiny"] as? Bool) == true
+            || (item["isShiny"] as? Bool) == true
+        return "https://game.gtimg.cn/images/rocom/rocodata/jingling/\(value)/\(shiny ? "icon_yise.png" : "icon.png")"
+    }
+
+    private static func yushangAttachIcon(_ item: [String: Any]) -> [String: Any] {
+        guard YushangParseResult.yushangString(item["iconUrl"] ?? item["icon_url"]).isEmpty else { return item }
+        var out = item
+        let url = yushangIconURL(item)
+        if !url.isEmpty { out["iconUrl"] = url }
+        return out
     }
 
     private static func yushangJSString(_ raw: String) -> String {

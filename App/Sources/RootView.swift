@@ -76,6 +76,20 @@ struct YushangParseResult: Equatable {
         return 0
     }
 
+    /// 精灵 / 蛋 / 色卡图标地址：优先 iconUrl，其次按 base_id 拼；异色走 icon_yise.png
+    static func yushangIconURL(_ item: [String: Any]) -> String {
+        let direct = yushangString(item["iconUrl"] ?? item["icon_url"])
+        if !direct.isEmpty { return direct }
+        var value = Int(yushangDouble(item["base_id"] ?? item["base_conf_id"] ?? item["conf_id"]
+            ?? item["pet_base_id"] ?? item["petConfId"] ?? item["pet_conf_id"] ?? item["petId"]))
+        if value >= 100_000 { value /= 1000 }
+        guard value > 0 else { return "" }
+        let shiny = (item["shiny"] as? Bool) == true
+            || (item["is_shiny"] as? Bool) == true
+            || (item["isShiny"] as? Bool) == true
+        return "https://game.gtimg.cn/images/rocom/rocodata/jingling/\(value)/\(shiny ? "icon_yise.png" : "icon.png")"
+    }
+
     private static func yushangFingerprint(_ dict: [String: Any]) -> String {
         let keys = dict.keys.sorted()
         return keys.compactMap { key in
@@ -88,6 +102,15 @@ struct YushangParseResult: Equatable {
 final class YushangParseResultStore: ObservableObject {
     static let shared = YushangParseResultStore()
     @Published var current = YushangParseResult()
+}
+
+/// 结果页单行：名称 + 副标题 + 图标地址（精灵头像 / 蛋 / 色卡）
+private struct YushangResultRow: Identifiable {
+    let id: Int
+    let name: String
+    let detail: String
+    let iconURL: URL?
+    let fallbackIcon: String
 }
 
 // MARK: - 状态模型
@@ -106,6 +129,8 @@ final class YushangStatusModel: ObservableObject {
     @Published var pipFallback = false
     @Published var floatData = FloatData()
     @Published var lastErrorText: String?
+    /// 只有采集/附近页需要附近数据；其它页不刷新，避免采集期间每秒重建结果列表
+    var yushangFloatNeeded = true
 
     private var yushangObservers: [NSObjectProtocol] = []
 
@@ -131,7 +156,8 @@ final class YushangStatusModel: ObservableObject {
             })
         yushangObservers.append(NotificationCenter.default.addObserver(
             forName: .yushangFloatUpdate, object: nil, queue: .main) { [weak self] _ in
-                self?.floatData = FloatPiPController.shared.currentData
+                guard let self, self.yushangFloatNeeded else { return }
+                self.floatData = FloatPiPController.shared.currentData
             })
     }
 
@@ -191,7 +217,8 @@ enum YushangTab: String, CaseIterable, Identifiable {
 struct RootView: View {
 
     @StateObject private var status = YushangStatusModel()
-    @StateObject private var diag = YushangDiag.shared
+    /// 只写不读：不用 @StateObject，否则每写一条日志都会让整棵界面重绘一次
+    private let diag = YushangDiag.shared
     @StateObject private var theme = YushangTheme.shared
     @StateObject private var parseResult = YushangParseResultStore.shared
     @StateObject private var yushangBackdrop = YushangBackdropStore.shared
@@ -267,6 +294,11 @@ struct RootView: View {
             }
         }
         .onChange(of: yushangTab) { tab in
+            let yushangNeedsFloat = (tab == .collect || tab == .nearby)
+            status.yushangFloatNeeded = yushangNeedsFloat
+            if yushangNeedsFloat {
+                status.floatData = FloatPiPController.shared.currentData
+            }
             switch tab {
             case .result:
                 WebShell.shared.yushangRefreshResultNow()
@@ -513,7 +545,7 @@ struct RootView: View {
                 }
                 yushangDeckTile(icon: "doc.text.magnifyingglass",
                                 title: "诊断日志",
-                                value: "\(diag.lines.count) 条",
+                                value: "查看",
                                 tint: yushangAccent2) {
                     yushangShowLog = true
                 }
@@ -1157,57 +1189,73 @@ struct RootView: View {
     private func yushangResultList(boxes: [[String: Any]],
                                    eggs: [[String: Any]],
                                    cards: [[String: Any]]) -> some View {
-        let rows: [(String, String)] = {
+        let rows: [YushangResultRow] = {
+            let items: [[String: Any]]
+            let fallback: String
             switch yushangResultFilter {
-            case 0:
-                return boxes.map { item in
-                    (YushangParseResult.yushangString(item["name"]),
-                     "Lv.\(Int(YushangParseResult.yushangDouble(item["level"]))) · 盒 \(Int(YushangParseResult.yushangDouble(item["boxNumber"])))")
+            case 0: items = boxes; fallback = "pawprint.fill"
+            case 1: items = eggs; fallback = "seal.fill"
+            default: items = cards; fallback = "square.on.circle"
+            }
+            return items.enumerated().map { index, item in
+                let name: String
+                let detail: String
+                switch yushangResultFilter {
+                case 0:
+                    name = YushangParseResult.yushangString(item["name"])
+                    let level = Int(YushangParseResult.yushangDouble(item["level"]))
+                    let box = Int(YushangParseResult.yushangDouble(item["boxNumber"]))
+                    detail = box > 0 ? "Lv.\(level) · 盒 \(box)" : "Lv.\(level)"
+                case 1:
+                    let rawName = YushangParseResult.yushangString(item["name"])
+                    let eggBase = Int(YushangParseResult.yushangDouble(item["base_id"]))
+                    name = rawName.isEmpty ? (eggBase > 0 ? "蛋 · \(eggBase)" : "未命名蛋") : rawName
+                    detail = YushangParseResult.yushangString(item["date"])
+                default:
+                    name = YushangParseResult.yushangString(item["petName"] ?? item["name"])
+                    detail = YushangParseResult.yushangString(item["cardName"] ?? item["particleType"])
                 }
-            case 1:
-                return eggs.map { item in
-                    (YushangParseResult.yushangString(item["name"]),
-                     YushangParseResult.yushangString(item["date"]))
-                }
-            default:
-                return cards.map { item in
-                    (YushangParseResult.yushangString(item["petName"] ?? item["name"]),
-                     YushangParseResult.yushangString(item["cardName"] ?? item["particleType"]))
-                }
+                let iconText = YushangParseResult.yushangIconURL(item)
+                return YushangResultRow(id: index,
+                                        name: name,
+                                        detail: detail,
+                                        iconURL: iconText.isEmpty ? nil : URL(string: iconText),
+                                        fallbackIcon: fallback)
             }
         }()
 
         if rows.isEmpty {
             yushangEmptyState("暂无采集数据，去采集页开启 VPN 后自动解析。")
         } else {
-            LazyVStack(spacing: 9) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Circle()
-                            .fill(yushangAccent)
-                            .frame(width: 6, height: 6)
-                        Text(item.0.isEmpty ? "未命名" : item.0)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(yushangText)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(item.1)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(yushangPalette.yushangTextSecondary)
-                            .lineLimit(1)
+            LazyVStack(spacing: 8) {
+                ForEach(rows) { row in
+                    HStack(spacing: 11) {
+                        YushangRemoteIcon(yushangURL: row.iconURL,
+                                          yushangTint: yushangAccent,
+                                          yushangFallback: row.fallbackIcon)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.name.isEmpty ? "未命名" : row.name)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(yushangText)
+                                .lineLimit(1)
+                            if !row.detail.isEmpty {
+                                Text(row.detail)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(yushangPalette.yushangTextSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 6)
                     }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 11)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
                     .background(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LinearGradient(colors: [yushangPalette.yushangPanel.opacity(0.95),
-                                                          yushangPalette.yushangPanelAlt.opacity(0.72)],
-                                                 startPoint: .topLeading,
-                                                 endPoint: .bottomTrailing))
+                            .fill(yushangPalette.yushangPanel.opacity(0.82))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(yushangPalette.yushangLine.opacity(0.45), lineWidth: 0.7)
+                            .strokeBorder(yushangPalette.yushangLine.opacity(0.4), lineWidth: 0.7)
                     )
                 }
             }
