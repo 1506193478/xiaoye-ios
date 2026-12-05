@@ -232,6 +232,8 @@ struct RootView: View {
     @State private var yushangResultFilter = 0
     /// 控制台外环旋转：交给 Core Animation，避免 TimelineView 每帧重算 body
     @State private var yushangSpin = false
+    /// 附近雷达扫描：同样交给 Core Animation，替代原先 12fps 的 TimelineView
+    @State private var yushangRadarSpin = false
     @Namespace private var yushangDockNamespace
 
     private var yushangPalette: YushangPalette { theme.yushangPalette }
@@ -769,24 +771,22 @@ struct RootView: View {
                 }
                 .stroke(yushangPalette.yushangLine.opacity(0.55), lineWidth: 0.8)
 
-                // 旋转扫描扇形：采集中才转，减弱动态效果时保持静止
+                // 旋转扫描扇形：采集中才转，减弱动态效果时保持静止。
+                // 交给 Core Animation 旋转，替代 TimelineView（后者每帧重算整棵 body）。
                 if status.capturing && !UIAccessibility.isReduceMotionEnabled {
-                    TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { yushangContext in
-                        let yushangTime = yushangContext.date.timeIntervalSinceReferenceDate
-                        let yushangTurn = Angle.degrees(
-                            (yushangTime.truncatingRemainder(dividingBy: 3.6) / 3.6) * 360
-                        )
-                        Circle()
-                            .fill(AngularGradient(colors: [yushangAccent.opacity(0),
-                                                           yushangAccent.opacity(0.03),
-                                                           yushangAccent.opacity(0.26),
-                                                           yushangAccent.opacity(0)],
-                                                  center: .center))
-                            .frame(width: size, height: size)
-                            .rotationEffect(yushangTurn)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(width: size, height: size)
+                    Circle()
+                        .fill(AngularGradient(colors: [yushangAccent.opacity(0),
+                                                       yushangAccent.opacity(0.03),
+                                                       yushangAccent.opacity(0.26),
+                                                       yushangAccent.opacity(0)],
+                                              center: .center))
+                        .frame(width: size, height: size)
+                        .rotationEffect(.degrees(yushangRadarSpin ? 360 : 0))
+                        .animation(.linear(duration: 3.6).repeatForever(autoreverses: false),
+                                   value: yushangRadarSpin)
+                        .onAppear { yushangRadarSpin = true }
+                        .onDisappear { yushangRadarSpin = false }
+                        .allowsHitTesting(false)
                 }
                 ForEach(Array(rows.prefix(24).enumerated()), id: \.offset) { _, row in
                     let point = yushangRadarPoint(row, size: size)

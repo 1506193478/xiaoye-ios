@@ -45,7 +45,7 @@ struct YushangAuroraBackground: View {
                     // 自定义相册背景：铺满 + 可读性压暗
                     Image(uiImage: yushangImage)
                         .resizable()
-                        .scaledToFill()
+                        .aspectRatio(contentMode: .fill)
                         .frame(width: yushangW, height: yushangH)
                         .clipped()
                     LinearGradient(colors: [Color.black.opacity(yushangDark ? 0.50 : 0.20),
@@ -80,8 +80,13 @@ struct YushangAuroraBackground: View {
                                startPoint: .top,
                                endPoint: .center)
             }
-            .ignoresSafeArea()
+            // 画布锁死为整屏尺寸并裁掉溢出，保证图片与渐变严格铺满、无偏移
+            .frame(width: yushangW, height: yushangH)
+            .clipped()
         }
+        // 忽略安全区必须放在 GeometryReader 外层：这样 geo.size 直接等于整屏尺寸，
+        // 否则图片按安全区尺寸布局，再被内层 ignoresSafeArea 拉伸，会出现左侧露边与比例压扁。
+        .ignoresSafeArea()
     }
 
     private func yushangGlow(_ color: Color, dark: Bool, strength: Double) -> some View {
@@ -124,13 +129,6 @@ struct YushangGlassCardModifier: ViewModifier {
                                            endPoint: .bottomTrailing)
                         )
                     }
-                    // 内层顶部柔光，模拟玻璃厚度
-                    shape.fill(
-                        LinearGradient(colors: [Color.white.opacity(yushangDark ? 0.08 : 0.30),
-                                                Color.white.opacity(0)],
-                                       startPoint: .top,
-                                       endPoint: .center)
-                    )
                 }
             )
             .overlay(
@@ -141,9 +139,8 @@ struct YushangGlassCardModifier: ViewModifier {
                                    endPoint: .bottomTrailing),
                     lineWidth: 0.9)
             )
-            // 阴影压薄：卡片多时逐帧重算阴影是滚动掉帧的主要来源之一
-            .shadow(color: theme.yushangPalette.yushangShadow.opacity(yushangDark ? 0.30 : 0.12),
-                    radius: 5, x: 0, y: 3)
+            // 去掉卡片阴影：圆角矩形实时阴影要离屏模糊，卡片一多滚动必掉帧。
+            // 渐变填充 + 描边已足够区分层次。
     }
 }
 
