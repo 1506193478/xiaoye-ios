@@ -287,20 +287,8 @@ struct YushangVoicePresetRow: View {
                     .foregroundColor(palette.yushangTextSecondary)
                 Spacer()
                 Button("试听") {
-                    let demoVoice: String = {
-                        switch kind {
-                        case .rough, .bigRough, .smallRough: return "-100"
-                        default: return "+100"
-                        }
-                    }()
                     YushangVoiceEngine.shared.yushangPreview(
-                        YushangVoiceSettings.yushangTemplate(kind)
-                            .replacingOccurrences(of: "{name}", with: "恶魔狼")
-                            .replacingOccurrences(of: "{distance}", with: "56")
-                            .replacingOccurrences(of: "{weight}", with: "56")
-                            .replacingOccurrences(of: "{voice}", with: demoVoice)
-                            .replacingOccurrences(of: "{tag}", with: kind.yushangTitle)
-                    )
+                        YushangVoiceRandomizer.yushangDemo(kind))
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(palette.yushangAccent)
@@ -313,6 +301,191 @@ struct YushangVoicePresetRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(palette.yushangLine, lineWidth: 1))
         )
+    }
+}
+
+// MARK: - 随机播报
+
+struct YushangVoiceRandomView: View {
+    @StateObject private var theme = YushangTheme.shared
+    @State private var yushangEnabled = YushangVoiceRandomizer.yushangEnabled
+    @State private var yushangLevel = YushangVoiceRandomizer.yushangLevel
+    @State private var yushangTesting = false
+
+    private var yushangPalette: YushangPalette { theme.yushangPalette }
+
+    private let yushangDemoKinds: [YushangVoiceKind] = [.big, .bigSweet, .shiny, .alternate]
+
+    var body: some View {
+        YushangVoiceSubPage(title: "随机播报") {
+            VStack(alignment: .leading, spacing: 14) {
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(isOn: $yushangEnabled) {
+                            Text("随机播报")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(yushangPalette.yushangText)
+                        }
+                        .tint(yushangPalette.yushangAccent)
+                        .onChange(of: yushangEnabled) { YushangVoiceRandomizer.yushangEnabled = $0 }
+
+                        Text("开启后不再固定念同一句，话术按槽位自由组合，语气按稀有度自动分层。")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+
+                        Picker("随机强度", selection: $yushangLevel) {
+                            ForEach(YushangVoiceRandomLevel.allCases) { level in
+                                Text(level.yushangTitle).tag(level)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: yushangLevel) { YushangVoiceRandomizer.yushangLevel = $0 }
+
+                        Text(yushangLevel.yushangSubtitle)
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                }
+
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        yushangSectionTitle("话术槽位（每行一句，留空则用内置池）")
+                        ForEach(YushangVoiceSlot.allCases) { slot in
+                            YushangVoiceSlotRow(slot: slot, palette: yushangPalette)
+                        }
+                    }
+                }
+
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        yushangSectionTitle("情绪阶梯（自动按稀有度）")
+                        HStack(spacing: 8) {
+                            yushangMoodChip("普通", color: .green, text: "自然陈述")
+                            yushangMoodChip("双牌", color: .orange, text: "兴奋急切")
+                            yushangMoodChip("炫彩/异色", color: .pink, text: "惊喜尖叫")
+                        }
+                        Text("再叠加距离：<80m 语速加快，80–300m 轻快，>300m 舒缓。")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                }
+
+                yushangCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        yushangSectionTitle("连播试听（随机 5 句，检验效果）")
+                        Button {
+                            yushangTesting = true
+                            for i in 0..<5 {
+                                let kind = yushangDemoKinds[i % yushangDemoKinds.count]
+                                let text = YushangVoiceRandomizer.yushangDemo(kind)
+                                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.35) {
+                                    YushangVoiceEngine.shared.yushangPreview(text)
+                                }
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { yushangTesting = false }
+                        } label: {
+                            HStack {
+                                Image(systemName: yushangTesting ? "waveform" : "shuffle")
+                                Text(yushangTesting ? "连播中…" : "连播 5 句")
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(yushangPalette.yushangText)
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(yushangPalette.yushangPanel)
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(yushangTesting)
+                        Text("连播按当前随机强度生成；固定模式下按词条模板逐句播放。")
+                            .font(.system(size: 12))
+                            .foregroundColor(yushangPalette.yushangTextSecondary)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func yushangMoodChip(_ title: String, color: Color, text: String) -> some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(color)
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundColor(yushangPalette.yushangTextSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(yushangPalette.yushangPanel))
+    }
+
+    @ViewBuilder
+    private func yushangCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(yushangPalette.yushangGlass)
+                    .overlay(RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(yushangPalette.yushangLine, lineWidth: 1))
+            )
+    }
+
+    @ViewBuilder
+    private func yushangSectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(yushangPalette.yushangTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct YushangVoiceSlotRow: View {
+    let slot: YushangVoiceSlot
+    let palette: YushangPalette
+
+    @State private var yushangText = ""
+
+    init(slot: YushangVoiceSlot, palette: YushangPalette) {
+        self.slot = slot
+        self.palette = palette
+        _yushangText = State(initialValue: YushangVoiceRandomizer.yushangRawLines(slot))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(slot.yushangTitle)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(palette.yushangText)
+                Spacer()
+                Button("恢复默认") {
+                    YushangVoiceRandomizer.yushangResetLines(slot)
+                    yushangText = ""
+                }
+                .font(.system(size: 12))
+                .foregroundColor(palette.yushangAccent)
+            }
+            TextEditor(text: $yushangText)
+                .frame(minHeight: 64)
+                .font(.system(size: 13))
+                .onChange(of: yushangText) { YushangVoiceRandomizer.yushangSetRawLines($0, for: slot) }
+            Text(slot.yushangHint)
+                .font(.system(size: 11))
+                .foregroundColor(palette.yushangTextSecondary)
+            Text("内置池 \(YushangVoiceRandomizer.yushangBuiltinLines(slot).count) 句 + 自定义 \(yushangText.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count) 句")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(palette.yushangTextSecondary)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(palette.yushangPanel))
+        .onAppear { yushangText = YushangVoiceRandomizer.yushangRawLines(slot) }
     }
 }
 

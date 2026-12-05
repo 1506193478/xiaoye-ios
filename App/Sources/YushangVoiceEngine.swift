@@ -382,6 +382,10 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
     }
 
     private func yushangInstructions(_ job: YushangVoiceJob) -> String {
+        if let random = YushangVoiceRandomizer.yushangInstructions(
+            kind: job.kind, distance: job.distance) {
+            return random
+        }
         guard let d = job.distance else { return "用自然、兴奋的中文播报。" }
         // 采集范围常见 0~500m；近距离 80m 内急促插队语气，中距自然，远距平静
         if d < 80 { return "用急促、兴奋、警觉的中文播报，像发现稀有精灵。" }

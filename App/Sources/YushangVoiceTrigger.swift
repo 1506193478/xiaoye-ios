@@ -98,7 +98,6 @@ final class YushangVoiceTrigger {
     // MARK: 模板渲染
 
     private static func yushangRender(_ kind: YushangVoiceKind, row: FloatData.Row) -> String {
-        let tpl = YushangVoiceSettings.yushangTemplate(kind)
         let name = row.name ?? row.key ?? "精灵"
         let distance = row.distanceM.map { String(Int($0.rounded())) } ?? "?"
         // weightPct 是 0~100 的体型百分比，模板里已带 %，这里只填数值
@@ -113,6 +112,12 @@ final class YushangVoiceTrigger {
             default: return voiceValue >= 0 ? "+\(absV)" : "-\(absV)"
             }
         }()
+        // 完全随机模式：槽位组合，优先于自定义模板
+        if let generated = YushangVoiceRandomizer.yushangGenerate(
+            kind: kind, name: name, distance: distance, weight: weight, voice: voiceSigned) {
+            return generated
+        }
+        let tpl = YushangVoiceSettings.yushangTemplate(kind)
         return tpl
             .replacingOccurrences(of: "{name}", with: name)
             .replacingOccurrences(of: "{distance}", with: distance)

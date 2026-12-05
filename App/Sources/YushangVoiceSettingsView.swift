@@ -8,7 +8,7 @@ struct YushangVoiceSettingsView: View {
 
     /// 分类子页
     enum YushangVoiceCategory: String, Identifiable {
-        case basic, presets, battle, history
+        case basic, presets, random, battle, history
 
         var id: String { rawValue }
 
@@ -16,6 +16,7 @@ struct YushangVoiceSettingsView: View {
             switch self {
             case .basic: return "基础与音色"
             case .presets: return "播报词条"
+            case .random: return "随机播报"
             case .battle: return "进战斗播报"
             case .history: return "播报历史"
             }
@@ -25,6 +26,7 @@ struct YushangVoiceSettingsView: View {
             switch self {
             case .basic: return "waveform"
             case .presets: return "text.bubble"
+            case .random: return "dice"
             case .battle: return "diamond"
             case .history: return "clock.arrow.circlepath"
             }
@@ -34,6 +36,7 @@ struct YushangVoiceSettingsView: View {
             switch self {
             case .basic: return "总开关 · API Key · 音色 · 音量 · 冷却"
             case .presets: return "10 项标签的开关与预设词"
+            case .random: return "话术随机 · 情绪阶梯 · 连播试听"
             case .battle: return "进战斗后播报性格与稀有牌子"
             case .history: return "试听结果与失败回查"
             }
@@ -43,6 +46,7 @@ struct YushangVoiceSettingsView: View {
             switch self {
             case .basic: return .blue
             case .presets: return .green
+            case .random: return .pink
             case .battle: return .orange
             case .history: return .purple
             }
@@ -140,7 +144,7 @@ struct YushangVoiceSettingsView: View {
                         }
                     }
 
-                    Text("优先级插队已内置：炫彩 / 异色 / 双牌最高，会打断普通播报；距离分级语气按 80m / 300m 切分，贴合实际采集范围。")
+                    Text("优先级插队已内置：炫彩 / 异色 / 双牌最高，会打断普通播报；距离分级语气按 80m / 300m 切分，贴合实际采集范围。随机播报开启后话术与情绪按词条稀有度自动变化，避免审美疲劳。")
                         .font(.system(size: 12))
                         .foregroundColor(yushangPalette.yushangTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -160,6 +164,7 @@ struct YushangVoiceSettingsView: View {
         switch cat {
         case .basic: YushangVoiceBasicView()
         case .presets: YushangVoicePresetsView()
+        case .random: YushangVoiceRandomView()
         case .battle: YushangVoiceBattleView()
         case .history: YushangVoiceHistoryView()
         }
