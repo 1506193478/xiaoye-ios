@@ -225,6 +225,8 @@ struct YushangVoiceJob {
     var yushangSfxTier: Int? = nil
     /// 试听/对比不播提示音，避免连续噪声
     var yushangNoSFX: Bool = false
+    /// 网络类失败自动重试次数（只重试一次，避免长时间占住队列）
+    var yushangRetry: Int = 0
     var id: UUID = UUID()
 }
 
@@ -250,8 +252,10 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
     private let yushangCacheLock = NSLock()
     private let yushangURLSession: URLSession = {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 3
-        cfg.timeoutIntervalForResource = 8
+        // 隧道内首包建立较慢，3 秒会误判超时直接掉到人机音
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        cfg.waitsForConnectivity = true
         return URLSession(configuration: cfg)
     }()
 
@@ -400,6 +404,21 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
             guard self.yushangGeneration == generation else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if let error = error {
+                let ns = error as NSError
+                let yushangRetryable = ns.domain == NSURLErrorDomain &&
+                    [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost,
+                     NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet,
+                     NSURLErrorDNSLookupFailed, NSURLErrorCannotFindHost].contains(ns.code)
+                if yushangRetryable && job.yushangRetry < 1 {
+                    var retryJob = job
+                    retryJob.yushangRetry += 1
+                    YushangDiag.shared.log("语音重试(\(retryJob.yushangRetry))：\(error.localizedDescription)")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                        guard let self, self.yushangGeneration == generation else { return }
+                        self.yushangPlay(retryJob, generation: generation)
+                    }
+                    return
+                }
                 self.yushangFallback(job, reason: "网络错误 \(error.localizedDescription)", generation: generation)
                 return
             }
@@ -467,14 +486,33 @@ final class YushangVoiceEngine: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// 本地兜底音色：优先中文增强音质，降低机械感。
+    private func yushangBestLocalVoice() -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") }
+        if let voice = voices.first(where: { $0.language == "zh-CN" && $0.quality == .enhanced }) {
+            return voice
+        }
+        if let voice = voices.first(where: { $0.language == "zh-CN" }) {
+            return voice
+        }
+        if let voice = voices.first(where: { $0.quality == .enhanced }) {
+            return voice
+        }
+        return AVSpeechSynthesisVoice(language: "zh-CN")
+    }
+
     private func yushangFallback(_ job: YushangVoiceJob, reason: String, generation: UInt64) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.yushangGeneration == generation else { return }
             YushangDiag.shared.log("语音兜底：\(reason)")
             yushangActivateSession()
             let utterance = AVSpeechUtterance(string: job.text)
-            utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.voice = yushangBestLocalVoice()
+            // 稍慢 + 轻微升调，比默认播音腔更接近真人
+            utterance.rate = 0.46
+            utterance.pitchMultiplier = 1.04
+            utterance.preUtteranceDelay = 0
+            utterance.postUtteranceDelay = 0.05
             utterance.volume = YushangVoiceSettings.yushangVolume
             yushangCurrentUtterance = utterance
             self.yushangSynth.speak(utterance)

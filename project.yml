@@ -35,6 +35,7 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes:
           - audio
+        NSPhotoLibraryUsageDescription: 选择一张图片作为 App 的自定义背景。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
